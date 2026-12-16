@@ -37,7 +37,7 @@ test("mock swarm writes a report with a firing and a promotion", async () => {
   const raw = JSON.parse(await readFile(path.join(state.runDir, "run.json"), "utf8")) as RunState;
 
   assert.match(report, /We are the swarm/);
-  assert.match(report, /## Firing Log/);
+  assert.match(report, /## Evolution Log/);
   assert.ok(state.firings.some((f) => f.action === "FIRED"));
   assert.ok(state.promotions.length >= 1);
   assert.ok(raw.firings.some((f) => f.action === "FIRED"));
@@ -163,5 +163,5 @@ test("resume rewrites the same report without a second firing spree", async () =
   assert.equal(second.exitCode, 0);
   assert.equal(second.state?.firings.length, before);
   const report = await readFile(path.join(first.state.runDir, "report.md"), "utf8");
-  assert.match(report, /Firing Log/);
+  assert.match(report, /Evolution Log/);
 });

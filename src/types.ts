@@ -7,7 +7,9 @@ export type Caste =
   | "warden"
   | "assayer"
   | "hypeman"
-  | "scribe";
+  | "scribe"
+  | "anti-agent"
+  | "coroner";
 export type Verdict = "PASS" | "ISSUES" | "BLOCKED";
 export type AgentStatus =
   | "pending"
@@ -58,6 +60,15 @@ export interface AgentNode {
   eligibleForPromotion: boolean;
   geneIds?: string[];
   wild?: boolean;
+  island?: number;
+  hive?: number;
+  credits?: number;
+  born?: number;
+  redeemed?: boolean;
+  flaws?: number;
+  /** 0–100 from the Reality Checker. Feeds fitness and credits. */
+  reality?: number;
+  rubricScore?: number;
 }
 
 export interface Firing {
@@ -129,6 +140,53 @@ export interface RunEvent {
   message: string;
 }
 
+export type EvoKind =
+  | "fire"
+  | "death"
+  | "rebirth"
+  | "extinction"
+  | "migration"
+  | "theft"
+  | "starve"
+  | "flaw"
+  | "psyop"
+  | "rival"
+  | "scavenge";
+
+export interface EvoEvent {
+  at: string;
+  generation: number;
+  island: number;
+  kind: EvoKind;
+  agentId: string;
+  detail: string;
+}
+
+export const CAUSES = [
+  "hallucination",
+  "unsupported",
+  "glazing",
+  "off-task",
+  "shallow",
+  "timeout",
+  "outcompeted",
+  "old-age",
+  "extinction",
+  "starvation",
+] as const;
+export type Cause = (typeof CAUSES)[number];
+
+export interface Autopsy {
+  agentId: string;
+  generation: number;
+  cause: Cause;
+  evidence: string;
+  genes: string[];
+  improve: string;
+  /** Routine deaths stay on the cheap model. */
+  routine: boolean;
+}
+
 export interface Graft {
   fromId: string;
   text: string;
@@ -165,7 +223,11 @@ export interface RunState {
   gaps: Gap[];
   strategies: Strategy[];
   events: RunEvent[];
+  evolution: EvoEvent[];
   messages: HiveMessage[];
+  remains?: { geneId: string; fitness: number; from: string }[];
+  bestByGen?: number[];
+  autopsies?: Autopsy[];
   synthesis?: Synthesis;
   runDir: string;
   taskId?: string;

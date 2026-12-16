@@ -23,6 +23,30 @@ function tree(agents: AgentNode[]): string {
   return lines.join("\n");
 }
 
+function evolutionRows(state: RunState): string {
+  const rows = [
+    ...state.firings.map((f) => `| ${f.at} | ${f.action} | ${f.agentId} | ${f.reason.replace(/\|/g, "/")} |`),
+    ...(state.evolution ?? []).map((e) => `| ${e.at} | ${e.kind} | ${e.agentId} | ${e.detail.replace(/\|/g, "/")} |`),
+  ];
+  return rows.length ? rows.join("\n") : "| — | — | — | nobody fired |";
+}
+
+function causeLines(state: RunState): string {
+  const gens = [...new Set((state.autopsies ?? []).map((a) => a.generation))];
+  return gens
+    .map((generation) => {
+      const rows = (state.autopsies ?? []).filter((a) => a.generation === generation);
+      const counts = new Map<string, number>();
+      for (const row of rows) counts.set(row.cause, (counts.get(row.cause) ?? 0) + 1);
+      const parts = [...counts.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([cause, n]) => `${Math.round((100 * n) / rows.length)}% ${cause}`);
+      return parts.length ? `Gen ${generation}: ${parts.join(", ")}` : "";
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
 function oneLine(agent: AgentNode): string {
   const text = agent.evidence[0] ?? agent.output ?? "";
   return text.replace(/\|/g, "/").slice(0, 140);
@@ -41,12 +65,6 @@ export function renderReport(state: RunState): string {
       (a) =>
         `| ${a.id} | ${a.slice} | ${a.generation} | ${a.verdict ?? "—"} | ${a.score ?? "—"} | ${a.status} | ${oneLine(a)} |`,
     );
-
-  const firings = state.firings.length
-    ? state.firings
-        .map((f) => `| ${f.at} | ${f.agentId} | ${f.slice} | ${f.tier} | ${f.action} | ${f.reason.replace(/\|/g, "/")} |`)
-        .join("\n")
-    : "| — | — | — | — | — | nobody fired |";
 
   const promotions = state.promotions.length
     ? state.promotions
@@ -115,11 +133,15 @@ ${ranked || "| — | — | — | — |"}
 | --- | --- | --- | --- | --- | --- | --- |
 ${rows.join("\n") || "| — | — | — | — | — | — | — |"}
 
-## Firing Log
+## Evolution Log
 
-| When | Agent | Slice | Tier | Action | Reason |
-| --- | --- | --- | --- | --- | --- |
-${firings}
+Firings, deaths, rebirths, extinctions, migrations, thefts, and reality-checker finds.
+
+| When | Kind | Agent | Detail |
+| --- | --- | --- | --- |
+${evolutionRows(state)}
+
+${causeLines(state)}
 
 ## Promotions
 

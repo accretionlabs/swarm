@@ -39,6 +39,11 @@ Flags:
   --provider NAME   openrouter | openai | groq | google | anthropic | codex | mock
   --wildness 0..1   Share of genomes that carry a wild gene. Default 0.2.
   --codex-concurrency N   Parallel codex exec calls. Default 2.
+  --islands N       Isolated sub-hives. Default 1 under 24 agents, else more.
+  --rivals N        Competing hives. Default 1.
+  --lifespan N      Generations before a drone ages out. Default 3.
+  --extinction      Opt in to mass extinction after stagnant generations.
+  --extinct-chance P  With --extinction, also roll this probability each generation.
   --budget USD      Stop when the blended estimate crosses this.
   --concurrency N   Drones in flight at once.
   --workdir DIR     Sandbox root. Default: the current directory.
@@ -81,6 +86,11 @@ interface Args {
   hivemind?: string;
   wildness?: number;
   codexConcurrency?: number;
+  islands?: number;
+  rivals?: number;
+  lifespan?: number;
+  extinction?: boolean;
+  extinctChance?: number;
   topic: string;
 }
 
@@ -99,7 +109,8 @@ export function parseArgv(argv: string[]): Args | { error: string } {
     else if (arg === "--doctor" || arg === "doctor") out.doctor = true;
     else if (arg === "--dry-run") out.dryRun = true;
     else if (arg === "--no-limits") out.noLimits = true;
-    else if (arg === "--agents" || arg === "--depth" || arg === "--generations" || arg === "--budget" || arg === "--concurrency" || arg === "--wildness" || arg === "--codex-concurrency") {
+    else if (arg === "--extinction") out.extinction = true;
+    else if (arg === "--agents" || arg === "--depth" || arg === "--generations" || arg === "--budget" || arg === "--concurrency" || arg === "--wildness" || arg === "--codex-concurrency" || arg === "--islands" || arg === "--rivals" || arg === "--lifespan" || arg === "--extinct-chance") {
       const value = need(arg, i);
       if (!value) return { error: `${arg} needs a number` };
       const n = Number(value);
@@ -110,6 +121,10 @@ export function parseArgv(argv: string[]): Args | { error: string } {
       else if (arg === "--budget") out.budget = n;
       else if (arg === "--wildness") out.wildness = n;
       else if (arg === "--codex-concurrency") out.codexConcurrency = n;
+      else if (arg === "--islands") out.islands = n;
+      else if (arg === "--rivals") out.rivals = n;
+      else if (arg === "--lifespan") out.lifespan = n;
+      else if (arg === "--extinct-chance") out.extinctChance = n;
       else out.concurrency = n;
       i += 1;
     } else if (arg === "--hivespeak") {
@@ -199,6 +214,11 @@ export async function main(argv: string[]): Promise<number> {
     hivemind: parsed.hivemind,
     wildness: parsed.wildness,
     codexConcurrency: parsed.codexConcurrency,
+    islands: parsed.islands,
+    rivals: parsed.rivals,
+    lifespan: parsed.lifespan,
+    extinction: parsed.extinction,
+    extinctChance: parsed.extinctChance,
   };
   const result = await runSwarm(options);
   return result.exitCode;

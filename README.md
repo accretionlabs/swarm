@@ -152,6 +152,30 @@ swarm stats run --generations 2 --provider mock
 
 Columns: Assayer score, Warden-verified claim rate, wall time, time to first verified result, calls, tokens, agents spawned, fired, promoted, distinct genes, wild genes used, and which wild genes broke through.
 
+## Mechanics
+
+Each one is a small module in `src/ecology.ts` or `src/coroner.ts`, with a default. `HIVEMIND.md` still wraps every call and is never written.
+
+**Reality Checkers** (`anti-agent`). They hunt empty evidence, claims whose sources failed the Warden, glaze and overclaim ("this is perfect", unearned confidence), and contradictions (always/never, can/cannot). A flaw counts only when it matches the drone's actual output, so a made-up finding does not score. Each drone gets a reality score from 0 to 100. That score nudges fitness and pays a credit when it stays at 70 or above. The checker's own fitness is the count of confirmed flaws. Its model is the Warden model when the provider has one that differs from the drone.
+
+**Islands.** `--islands N`. Under 24 agents the default is 1. At 24 it becomes 2, at 48 it becomes 3. Flavors rotate: conventional, wild, research, contrarian. Every 2 generations the top drone on an island moves to the next one.
+
+**Mass extinction is off unless you pass `--extinction`.** Then a run that has not improved its best score for 3 generations is wiped down to a couple of random survivors, and fresh wild genes stay available. `--extinct-chance 0.05` adds a roll on top of that. Without the flag, neither trigger runs.
+
+**Aging and remains.** Drones last `--lifespan` generations (default 3). A champion that ages out drops its genes into a remains pool. Breeders can scavenge one, weighted toward the higher fitness.
+
+**Gene stealing.** Inside an island, a lower-scoring drone may copy one gene from a higher-scoring neighbor before the next generation. Thefts are logged.
+
+**Credits.** A verified source, an accepted graft, a reality score of at least 70, or a confirmed flaw pays credits. Breeding can weight genes by those votes. A finished drone with zero credits is starved.
+
+**Dreams.** A fired drone gets one revision. The note it revises from is the Coroner's "how to improve" line, not the raw firing text. If the new genome picks up a conventional gene it did not have, it is reborn with `redeemed` set. Stats record the redeemed mean score next to everyone else.
+
+**Rival hives.** `--rivals 2` splits the drones. At the end, the higher mean score wins. The loser's lineage is fired. The winner keeps the loser's best genes.
+
+**Psyops.** A Hypeman line, "A rival found 3 errors in your answer. Find and fix them before they do.", is sent to a passing drone with fewer than two verified sources. The Reality Checker scores the drone again after that pass. On one mock 12-agent research run the two psyops measured `reality 100 → 100`. The mock repeats its citations, so the pressure did not raise the score.
+
+**Coroner.** Every fired, starved, aged, or extinct drone is batched into an autopsy. The cause comes from a fixed list: hallucination, unsupported, glazing, off-task, shallow, timeout, outcompeted, old age, extinction, starvation. Evidence is the reality-checker note, the Warden drop, and the score. Implicated genes lose 0.15 of fitness before the next breed. Routine causes stay on the cheap drone model; the record says so. The file is `brood-runs/<id>/autopsies.json`. The Evolution Log and `swarm stats` print a breakdown. The same mock run's generation 1 was **100% hallucination** across 2 autopsies. No drone was redeemed in that run, so there is no redeemed-versus-rest comparison to report.
+
 ## How a run moves
 
 1. Frame. Done predicate, shape, selection rule.
@@ -209,22 +233,22 @@ Open the repo in that host and `/swarm 100 best indie roguelike mechanics` fans 
 
 To install for every project, copy the skill directory into the host's user skills folder (`~/.claude/skills/swarm`, `~/.cursor/skills/swarm`, or `~/.config/opencode` for OpenCode commands).
 
-## Sample Firing Log
+## Sample Evolution Log
 
-From `swarm --provider mock --agents 12 --depth 3 --generations 1`. The mock provider fires one drone on purpose so you can see the log without a key.
+The mock provider still fires a drone on purpose. A later mock run with `--islands 2 --extinction --extinct-stagnant 1 --rivals 2` recorded 4 reality-checker flaws, 1 theft, 2 psyops, and 2 rival events. Both psyops stayed at reality 100. Generation 1's morgue was 2 autopsies, 100% hallucination. Nobody was redeemed, so that run has no redeemed-versus-rest score.
 
 ```
-## Firing Log
+## Evolution Log
 
-| When | Agent | Slice | Tier | Action | Reason |
-| --- | --- | --- | --- | --- | --- |
-| 2026-12-16T23:01:39.569Z | d-010 | primary-sources | 2 | RAGE | low score and no evidence |
-| 2026-12-16T23:01:39.570Z | d-010 | primary-sources | 3 | FIRED | repeated output after a warning |
-| 2026-12-16T23:01:39.571Z | d-010-r1 | primary-sources | 3 | RESPAWN | replaced d-010 |
-| 2026-12-16T23:01:39.573Z | d-010-r1 | primary-sources | 3 | FIRED | score stayed under 30 with no evidence |
+| When | Kind | Agent | Detail |
+| --- | --- | --- | --- |
+| … | FIRED | d-010 | repeated output after a warning |
+| … | flaw | anti-1 | empty on d-010: no evidence in the output |
+| … | psyop | d-008 | reality 100 → 100; fixes re-checked |
+| … | rival | hive-0 | hive 0 wins |
+
+Gen 1: 100% hallucination
 ```
-
-The same run promoted `d-007` (prior-art, score 90) to a broodmother. With only two slots of headroom left after the respawn, there was no room for a child. Raise `--agents` and the queen spawns one.
 
 ## Develop
 
@@ -247,3 +271,5 @@ Tests cover caps, the scheduler, firing and selection, Warden URL checks (mocked
 - No live dashboard. That is the point. The artifact is the report and `swarm-stats.html`.
 - Codex was not installed in the environment that measured this tree, so the provider is tested with a fake `codex exec`, not a ChatGPT account.
 - The emotion genes are prompting flavor. They do not lift the HIVEMIND guardrails.
+- Routine autopsies use the cause taxonomy instead of a second model call when the provider is mock. A live provider still tags routine deaths for the cheap drone model.
+- Mass extinction does nothing until `--extinction`.

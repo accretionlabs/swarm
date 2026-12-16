@@ -12,6 +12,22 @@ export interface LedgerRow {
   speed: { wallMs: number; timeToFirstVerifiedMs: number | null };
   usage: { calls: number; tokens: number; agentsSpawned: number; fired: number; promoted: number };
   diversity: { uniqueGenes: number; wildGenesUsed: number; wildBreakthroughs: string[] };
+  ecology?: {
+    flaws: number;
+    realityMean: number;
+    thefts: number;
+    migrations: number;
+    extinctions: number;
+    deaths: number;
+    rebirths: number;
+    starved: number;
+    psyop: number;
+    redeemed: number;
+    redeemedMean: number;
+    otherMean: number;
+    causes: Record<string, number>;
+    breakdown: string;
+  };
 }
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -67,7 +83,8 @@ export function renderTable(rows: LedgerRow[]): string {
       broke,
     ].join(" ");
   });
-  return [head, ...body].join("\n");
+  const causes = rows.map((r) => r.ecology?.breakdown).filter(Boolean);
+  return [head, ...body, ...causes].join("\n");
 }
 
 function series(rows: LedgerRow[], pick: (r: LedgerRow) => number): string {

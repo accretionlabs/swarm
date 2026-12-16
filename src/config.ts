@@ -21,6 +21,11 @@ export interface FileConfig {
   hivespeak?: "on" | "off";
   wildness?: number;
   codexConcurrency?: number;
+  islands?: number;
+  rivals?: number;
+  lifespan?: number;
+  extinction?: boolean;
+  extinctChance?: number;
 }
 
 export function loadDotEnv(cwd: string): void {

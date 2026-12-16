@@ -7,7 +7,27 @@ import { beatsParent, breed, canCarry, guardPrompt, heldOutScore, seedStrategies
 import { assembleSystem, decode, encode, evolve, loadCodebook, loadHivemind, phraseOf, writeCodebook, type Codebook } from "./hivespeak.js";
 import { frameFor, inferMode, sanitizeMode, sanitizeSlices, SLICE_BANK } from "./frame.js";
 import { assessAgent, hashText, RAGE_PROMPTS } from "./hypemen.js";
+import { autopsyBatch, causeBreakdown, deathsOf, improveFor, noteFromEvents, penalizeGenes } from "./coroner.js";
 import { createCodexProvider } from "./codex.js";
+import {
+  PSYOP_LINE,
+  ageOut,
+  applyFlaws,
+  assignSlots,
+  awardCredits,
+  dream,
+  ecologyDefaults,
+  extinct,
+  judgeRivals,
+  migrate,
+  psyopTargets,
+  realityScore,
+  shouldExtinct,
+  starve,
+  scavenge,
+  stealGenes,
+  type EcologyConfig,
+} from "./ecology.js";
 import { breedGenes, clamp01, geneById, loadPool, mulberry32, savePool, settlePool, stampStrategies, type GenePool } from "./genes.js";
 import { createMockFetch, createMockLlm, mockSearch } from "./mock.js";
 import { createProvider, detectProvider, nextModel, resolveModels, type LLM, type ModelMap, type ProviderName } from "./provider.js";
@@ -17,7 +37,7 @@ import { liveAgentCount, markDropout, nextWave, spawnGate } from "./scheduler.js
 import { searchWeb, type SearchHit } from "./search.js";
 import { renderReport } from "./scribe.js";
 import { appendLedger, type LedgerRow } from "./stats.js";
-import type { AgentNode, AgentStatus, HiveMessage, Mode, PlannedNode, RunState, SelectionRule, Strategy, Verdict } from "./types.js";
+import type { AgentNode, AgentStatus, EvoEvent, HiveMessage, Mode, PlannedNode, RunState, SelectionRule, Strategy, Verdict } from "./types.js";
 import { asStringArray, CapStop, distill, extractJson, isCapStop, iso, pool, redact, stamp, withBackoff } from "./util.js";
 import { verifyCitation, type FetchLike } from "./warden.js";
 
@@ -36,6 +56,12 @@ export interface RunOptions extends CapInput {
   wildness?: number;
   codexConcurrency?: number;
   taskId?: string;
+  islands?: number;
+  rivals?: number;
+  extinction?: boolean;
+  extinctChance?: number;
+  extinctStagnant?: number;
+  lifespan?: number;
 }
 
 export interface RunResult {
@@ -64,6 +90,7 @@ interface Ctx {
   wildness: number;
   rng: () => number;
   taskId: string;
+  ecology: EcologyConfig;
 }
 
 interface Payload {
@@ -119,6 +146,8 @@ function modelFor(caste: AgentNode["caste"], models: ModelMap, online: boolean):
     if (online && !models.drone.endsWith(":online")) return `${models.drone}:online`;
     return models.drone;
   }
+  if (caste === "anti-agent") return models.warden;
+  if (caste === "coroner") return models.drone;
   if (caste === "warden") return models.warden;
   if (caste === "assayer") return models.assayer;
   if (caste === "scout") return models.scout;
@@ -692,8 +721,142 @@ function strategiesFromDrones(state: RunState, generation: number): Strategy[] {
   return state.strategies.filter((s) => s.generation <= generation);
 }
 
+function openEcology(state: RunState, ctx: Ctx, generation: number): void {
+  const at = iso(ctx.now());
+  const eco = ctx.ecology;
+  assignSlots(state.agents, eco.islands, eco.rivals);
+  if (generation > 1 && shouldExtinct(eco.extinction, state.bestByGen ?? [], eco.extinctStagnant, eco.extinctChance, ctx.rng)) {
+    const wiped = extinct(state.agents, generation - 1, at, ctx.rng, 2);
+    state.evolution.push(...wiped);
+    const wild = state.agents.find((a) => a.wild);
+    if (wild) emit(state, ctx, `extinction: kept a few, wild genes stay in the pool`);
+  }
+  const remains = state.remains ?? [];
+  const aged = ageOut(state.agents, generation, eco.lifespan, at, remains);
+  state.remains = remains;
+  state.evolution.push(...aged);
+  if (generation > 1 && eco.migrateEvery > 0 && generation % eco.migrateEvery === 0) {
+    state.evolution.push(...migrate(state.agents, generation - 1, eco.islands, eco.migrate, at, ctx.rng));
+  }
+  if (generation > 1 && eco.dream) rebirth(state, ctx, generation, at);
+}
+
+function rebirth(state: RunState, ctx: Ctx, generation: number, at: string): void {
+  const dead = state.agents.filter((a) => a.generation === generation - 1 && a.caste === "drone" && a.status === "fired" && !a.redeemed);
+  let added = 0;
+  for (const agent of dead) {
+    if (added >= 2) break;
+    const improve = improveFor(state.autopsies ?? [], agent.id);
+    const dreamed = dream(agent, ctx.pool, at, improve);
+    if (!dreamed.geneIds) continue;
+    agent.redeemed = true;
+    const child = blank({
+      id: `${agent.id}-redeemed`,
+      caste: "drone",
+      parentId: agent.parentId,
+      depth: agent.depth,
+      generation,
+      slice: agent.slice,
+      model: agent.model,
+      prompt: `${agent.prompt}\n${improve || "Bring one verified claim."}`,
+    });
+    child.geneIds = dreamed.geneIds;
+    child.redeemed = true;
+    child.born = generation;
+    child.island = agent.island;
+    child.hive = agent.hive;
+    child.eligibleForPromotion = false;
+    state.agents.push(child);
+    state.evolution.push(...dreamed.events);
+    added += 1;
+  }
+}
+
+async function closeEcology(state: RunState, ctx: Ctx, generation: number): Promise<void> {
+  const at = iso(ctx.now());
+  const eco = ctx.ecology;
+  const drones = state.agents.filter((a) => a.generation === generation && a.caste === "drone");
+  if (eco.anti && drones.length > 0) {
+    const checker = blank({
+      id: `anti-${generation}`,
+      caste: "anti-agent",
+      parentId: null,
+      depth: 1,
+      generation,
+      slice: "reality",
+      model: modelFor("anti-agent", ctx.models, false),
+      prompt: "Reality Checker. Confirm flaws against the output. Do not invent flaws.",
+    });
+    state.evolution.push(...applyFlaws(drones, checker, at, generation));
+    state.agents.push(checker);
+  }
+  if (eco.economy) {
+    awardCredits(drones, state.synthesis?.grafts ?? []);
+    state.evolution.push(...starve(state.agents, generation, at));
+  }
+  if (eco.steal) state.evolution.push(...stealGenes(state.agents, generation, at));
+  if (eco.psyop) await runPsyops(state, ctx, generation, at);
+  const dead = deathsOf(state.agents, generation);
+  const notes = new Map(dead.map((agent) => [agent.id, noteFromEvents(state.evolution, agent.id)]));
+  const batch = autopsyBatch(dead, notes);
+  const seen = new Set((state.autopsies ?? []).map((a) => a.agentId));
+  const fresh = batch.filter((a) => !seen.has(a.agentId));
+  state.autopsies = [...(state.autopsies ?? []), ...fresh];
+  penalizeGenes(ctx.pool, fresh);
+  if (fresh.length) {
+    const coroner = blank({
+      id: `coroner-${generation}`,
+      caste: "coroner",
+      parentId: null,
+      depth: 1,
+      generation,
+      slice: "morgue",
+      model: modelFor("coroner", ctx.models, false),
+      prompt: "Coroner. Cause of death from the taxonomy. Routine deaths stay cheap.",
+    });
+    coroner.status = "pass";
+    coroner.verdict = "PASS";
+    coroner.output = causeBreakdown(fresh, generation);
+    coroner.evidence = fresh.map((a) => `${a.agentId}: ${a.cause}`);
+    state.agents.push(coroner);
+  }
+  const best = drones.reduce((max, agent) => Math.max(max, agent.score ?? 0), 0);
+  state.bestByGen = [...(state.bestByGen ?? [])];
+  state.bestByGen[generation - 1] = best;
+  await writeFile(path.join(state.runDir, "autopsies.json"), JSON.stringify({ autopsies: state.autopsies ?? [] }, null, 2));
+}
+
+async function runPsyops(state: RunState, ctx: Ctx, generation: number, at: string): Promise<void> {
+  const targets = psyopTargets(state.agents, generation).slice(0, 3);
+  for (const agent of targets) {
+    const before = agent.reality ?? realityScore(agent).score;
+    try {
+      const text = await complete(state, ctx, agent, `${agent.prompt}\n${PSYOP_LINE}`, 400);
+      const payload = extractJson(text) as Payload | null;
+      if (payload?.sources) await applySources(state, agent, readSources(payload.sources), ctx);
+      if (typeof payload?.summary === "string") agent.output = payload.summary;
+    } catch (err) {
+      emit(state, ctx, `psyop ${agent.id} skipped: ${redact(err instanceof Error ? err.message : String(err))}`);
+    }
+    const after = realityScore(agent);
+    agent.reality = after.score;
+    if (agent.rubricScore !== undefined) {
+      agent.score = Math.max(0, agent.rubricScore - Math.round((100 - after.score) / 10));
+    }
+    state.evolution.push({
+      at,
+      generation,
+      island: agent.island ?? 0,
+      kind: "psyop",
+      agentId: agent.id,
+      detail: `reality ${before} → ${after.score}; fixes re-checked`,
+    });
+  }
+}
+
 async function runGeneration(state: RunState, ctx: Ctx, generation: number): Promise<void> {
   strategiesFromDrones(state, generation);
+  openEcology(state, ctx, generation);
   const genStart = ctx.now();
   const calls0 = state.spend.calls;
   const tokens0 = state.spend.tokens;
@@ -731,6 +894,7 @@ async function runGeneration(state: RunState, ctx: Ctx, generation: number): Pro
   }
   await closeWardens(state, ctx, generation);
   await runAssayer(state, ctx, generation);
+  await closeEcology(state, ctx, generation);
   recordGeneration(state, ctx, generation, genStart, calls0, tokens0, verifiedBefore);
   await persist(state);
 }
@@ -780,8 +944,38 @@ function recordGeneration(
       promoted: state.promotions.filter((p) => ids.has(p.fromId)).length,
     },
     diversity: { uniqueGenes: geneIds.length, wildGenesUsed, wildBreakthroughs: breakthroughs },
+    ecology: ecologySnapshot(state, generation),
   };
   appendLedger(ctx.ledgerPath, row);
+}
+
+function ecologySnapshot(state: RunState, generation: number): LedgerRow["ecology"] {
+  const events = (state.evolution ?? []).filter((e) => e.generation === generation);
+  const count = (kind: EvoEvent["kind"]) => events.filter((e) => e.kind === kind).length;
+  const autopsies = (state.autopsies ?? []).filter((a) => a.generation === generation);
+  const causes: Record<string, number> = {};
+  for (const autopsy of autopsies) causes[autopsy.cause] = (causes[autopsy.cause] ?? 0) + 1;
+  const drones = state.agents.filter((a) => a.generation === generation && a.caste === "drone");
+  const realities = drones.map((a) => a.reality).filter((n): n is number => n !== undefined);
+  const redeemed = drones.filter((a) => a.redeemed);
+  const others = drones.filter((a) => !a.redeemed);
+  const mean = (list: typeof drones) => (list.length ? list.reduce((n, a) => n + (a.score ?? 0), 0) / list.length : 0);
+  return {
+    flaws: count("flaw"),
+    realityMean: realities.length ? realities.reduce((n, v) => n + v, 0) / realities.length : 0,
+    thefts: count("theft"),
+    migrations: count("migration"),
+    extinctions: count("extinction"),
+    deaths: count("death"),
+    rebirths: count("rebirth"),
+    starved: count("starve"),
+    psyop: count("psyop"),
+    redeemed: redeemed.length,
+    redeemedMean: mean(redeemed),
+    otherMean: mean(others),
+    causes,
+    breakdown: causeBreakdown(autopsies, generation),
+  };
 }
 
 function plantDrama(agents: AgentNode[], provider: ProviderName): void {
@@ -816,6 +1010,11 @@ function spawnNextGeneration(state: RunState, ctx: Ctx, generation: number): boo
     const bred = breedGenes(parentGenes, ctx.pool, state.topic, kid.angle, ctx.wildness, ctx.rng, why);
     kid.geneIds = bred.geneIds;
     kid.wild = bred.wild;
+    const found = scavenge(bred.geneIds, state.remains ?? [], ctx.rng);
+    if (found) {
+      kid.geneIds = [...bred.geneIds, found];
+      state.evolution.push({ at: iso(ctx.now()), generation, island: 0, kind: "scavenge", agentId: kid.id, detail: `scavenged ${found}` });
+    }
     kid.prompt = guardPrompt(kid.prompt, bred.prompt);
   }
   state.strategies.push(...kids);
@@ -893,6 +1092,10 @@ async function finish(state: RunState, ctx: Ctx): Promise<void> {
     hypeman.model = "local";
     hypeman.output = `${state.firings.length} hypeman actions, ${state.promotions.length} promotions.`;
     hypeman.finishedAt = iso(ctx.now());
+  }
+  if (ctx.ecology.rivals >= 2) {
+    const judged = judgeRivals(state.agents, iso(ctx.now()));
+    state.evolution.push(...judged.events);
   }
   state.finishedAt = iso(ctx.now());
   if (ctx.book && state.messages.length > 0) {
@@ -1005,6 +1208,10 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
       if (agent.status === "running") agent.status = "pending";
     }
     if (!state.messages) state.messages = [];
+    if (!state.evolution) state.evolution = [];
+    if (!state.autopsies) state.autopsies = [];
+    if (!state.remains) state.remains = [];
+    if (!state.bestByGen) state.bestByGen = [];
     if (state.status !== "running") {
       const ctx = await makeCtx();
       await finish(state, ctx);
@@ -1034,7 +1241,11 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
       gaps: [],
       strategies: [],
       events: [],
+      evolution: [],
       messages: [],
+      remains: [],
+      bestByGen: [],
+      autopsies: [],
       runDir,
     };
   }
@@ -1061,6 +1272,14 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
       wildness,
       rng,
       taskId: opts.taskId ?? "adhoc",
+      ecology: ecologyDefaults(caps.maxAgents, {
+        islands: opts.islands,
+        rivals: opts.rivals,
+        extinction: opts.extinction,
+        extinctChance: opts.extinctChance,
+        extinctStagnant: opts.extinctStagnant,
+        lifespan: opts.lifespan,
+      }),
     };
   }
 
@@ -1140,6 +1359,7 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
       agent.wild = strat.wild;
     }
     plantDrama(state.agents, providerName);
+    assignSlots(state.agents, ctxNow.ecology.islands, ctxNow.ecology.rivals);
     emit(state, ctxNow, `roster ${roster.length} planned, headroom ${plan.headroom}, mode ${state.mode}`);
     await persist(state);
   }
