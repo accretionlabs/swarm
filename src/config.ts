@@ -1,5 +1,7 @@
-import { readFileSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { codexDoctor } from "./codex.js";
 import type { ModelMap } from "./provider.js";
 import type { Mode, SelectionRule } from "./types.js";
 
@@ -17,6 +19,8 @@ export interface FileConfig {
   selection?: SelectionRule;
   hivemind?: string;
   hivespeak?: "on" | "off";
+  wildness?: number;
+  codexConcurrency?: number;
 }
 
 export function loadDotEnv(cwd: string): void {
@@ -51,7 +55,24 @@ export function loadConfigFile(cwd: string, explicit?: string): FileConfig {
   return {};
 }
 
-export function doctor(env: NodeJS.ProcessEnv): string {
+export function probeCodex(): { installed: boolean; loggedIn: "yes" | "no" | "unknown" } {
+  return codexDoctor({
+    which: () => {
+      const found = spawnSync("command", ["-v", "codex"], { encoding: "utf8" });
+      const line = (found.stdout || "").trim().split("\n")[0] ?? "";
+      return found.status === 0 && line ? line : null;
+    },
+    login: () => {
+      const status = spawnSync("codex", ["login", "status"], { encoding: "utf8", timeout: 8_000 });
+      const text = `${status.stdout ?? ""}\n${status.stderr ?? ""}`;
+      if (status.error || status.status === null) return { ok: false, loggedIn: false };
+      const loggedIn = /logged in|signed in|chatgpt/i.test(text) && !/not logged in|signed out/i.test(text);
+      return { ok: true, loggedIn };
+    },
+  });
+}
+
+export function doctor(env: NodeJS.ProcessEnv, codex = probeCodex()): string {
   const flag = (name: string) => (env[name] ? "set" : "missing");
   const llm = [
     ["OPENROUTER_API_KEY", flag("OPENROUTER_API_KEY")],
@@ -82,6 +103,13 @@ export function doctor(env: NodeJS.ProcessEnv): string {
     search.some(([, v]) => v === "set")
       ? "A search key is set."
       : "No search key. Research drones will not invent URLs. OpenRouter can use :online.",
+    "",
+    "codex:",
+    `  cli: ${codex.installed ? "installed" : "missing"}`,
+    `  login: ${codex.loggedIn}`,
+    codex.installed && codex.loggedIn === "yes"
+      ? "Codex CLI is logged in. --provider codex can run without an API key."
+      : "Codex CLI is not ready. --provider codex needs the codex binary and a ChatGPT login.",
   ];
   return lines.join("\n");
 }

@@ -56,6 +56,8 @@ export interface AgentNode {
   tokens: number;
   toolEvidence: string[];
   eligibleForPromotion: boolean;
+  geneIds?: string[];
+  wild?: boolean;
 }
 
 export interface Firing {
@@ -92,6 +94,8 @@ export interface Strategy {
   score: number;
   /** Verification-only score. Promotion compares this, not the rubric. */
   heldOut: number;
+  geneIds?: string[];
+  wild?: boolean;
 }
 
 export interface HiveMessage {
@@ -164,6 +168,8 @@ export interface RunState {
   messages: HiveMessage[];
   synthesis?: Synthesis;
   runDir: string;
+  taskId?: string;
+  firstVerifiedAt?: string;
 }
 
 export interface PlannedNode {

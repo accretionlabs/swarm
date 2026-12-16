@@ -1,0 +1,15 @@
+{
+  "name": "accretionlabs",
+  "owner": {
+    "name": "Accretion Labs",
+    "url": "https://github.com/accretionlabs/swarm"
+  },
+  "plugins": [
+    {
+      "name": "swarm",
+      "source": "./",
+      "description": "We are the swarm. Recursive agent swarm with a gene pool.",
+      "version": "1.1.0"
+    }
+  ]
+}

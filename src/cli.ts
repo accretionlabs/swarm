@@ -1,8 +1,11 @@
 #!/usr/bin/env node
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { doctor } from "./config.js";
 import { runSwarm, type RunOptions } from "./engine.js";
+import { exportPack, importPack, loadPool, savePool } from "./genes.js";
 import { bundledCodebook, decode, decodeFile, evolve, loadCodebook, measureSavings, plainsFromRuns, writeCodebook } from "./hivespeak.js";
+import { loadTasks, readLedger, renderTable, writeStats } from "./stats.js";
 import type { Mode, SelectionRule } from "./types.js";
 
 const BANNER = String.raw`
@@ -33,7 +36,9 @@ Flags:
   --generations N   Breed winning prompts into the next generation. Default 2.
   --mode MODE       research | refs | code | ideas | auto
   --selection RULE  first-pass | rank-all | best-of
-  --provider NAME   openrouter | openai | groq | google | anthropic | mock
+  --provider NAME   openrouter | openai | groq | google | anthropic | codex | mock
+  --wildness 0..1   Share of genomes that carry a wild gene. Default 0.2.
+  --codex-concurrency N   Parallel codex exec calls. Default 2.
   --budget USD      Stop when the blended estimate crosses this.
   --concurrency N   Drones in flight at once.
   --workdir DIR     Sandbox root. Default: the current directory.
@@ -48,6 +53,10 @@ Flags:
   swarm hivespeak decode <file>
   swarm hivespeak evolve [brood-runs]
   swarm hivespeak bench
+  swarm stats
+  swarm stats run [--generations N] [--provider mock]
+  swarm genes export [gene-pack.json]
+  swarm genes import <gene-pack.json>
 
 This burns tokens on purpose. Caps are the seatbelt.
 `;
@@ -70,6 +79,8 @@ interface Args {
   concurrency?: number;
   hivespeak?: boolean;
   hivemind?: string;
+  wildness?: number;
+  codexConcurrency?: number;
   topic: string;
 }
 
@@ -88,7 +99,7 @@ export function parseArgv(argv: string[]): Args | { error: string } {
     else if (arg === "--doctor" || arg === "doctor") out.doctor = true;
     else if (arg === "--dry-run") out.dryRun = true;
     else if (arg === "--no-limits") out.noLimits = true;
-    else if (arg === "--agents" || arg === "--depth" || arg === "--generations" || arg === "--budget" || arg === "--concurrency") {
+    else if (arg === "--agents" || arg === "--depth" || arg === "--generations" || arg === "--budget" || arg === "--concurrency" || arg === "--wildness" || arg === "--codex-concurrency") {
       const value = need(arg, i);
       if (!value) return { error: `${arg} needs a number` };
       const n = Number(value);
@@ -97,6 +108,8 @@ export function parseArgv(argv: string[]): Args | { error: string } {
       else if (arg === "--depth") out.depth = n;
       else if (arg === "--generations") out.generations = n;
       else if (arg === "--budget") out.budget = n;
+      else if (arg === "--wildness") out.wildness = n;
+      else if (arg === "--codex-concurrency") out.codexConcurrency = n;
       else out.concurrency = n;
       i += 1;
     } else if (arg === "--hivespeak") {
@@ -142,6 +155,8 @@ export function parseArgv(argv: string[]): Args | { error: string } {
 
 export async function main(argv: string[]): Promise<number> {
   if (argv[0] === "hivespeak") return hivespeakMain(argv.slice(1));
+  if (argv[0] === "stats") return statsMain(argv.slice(1));
+  if (argv[0] === "genes") return genesMain(argv.slice(1));
   const parsed = parseArgv(argv);
   if ("error" in parsed) {
     console.error(parsed.error);
@@ -182,9 +197,72 @@ export async function main(argv: string[]): Promise<number> {
     concurrency: parsed.concurrency,
     hivespeak: parsed.hivespeak,
     hivemind: parsed.hivemind,
+    wildness: parsed.wildness,
+    codexConcurrency: parsed.codexConcurrency,
   };
   const result = await runSwarm(options);
   return result.exitCode;
+}
+
+async function statsMain(argv: string[]): Promise<number> {
+  const cwd = process.cwd();
+  const ledger = path.join(cwd, "swarm-ledger.jsonl");
+  if (argv[0] === "run") {
+    let generations = 1;
+    let provider = "mock";
+    for (let i = 1; i < argv.length; i++) {
+      if (argv[i] === "--generations") generations = Number(argv[++i]) || 1;
+      else if (argv[i] === "--provider") provider = argv[++i] || "mock";
+    }
+    const tasks = loadTasks(cwd);
+    for (const task of tasks) {
+      await runSwarm(
+        {
+          topic: task.topic,
+          mode: task.mode,
+          agents: 8,
+          depth: 2,
+          generations,
+          provider,
+          cwd,
+          workdir: cwd,
+          taskId: task.id,
+        },
+        { log: () => {} },
+      );
+    }
+  }
+  const rows = readLedger(ledger);
+  if (rows.length === 0) {
+    console.log("No ledger yet. Run `swarm stats run` to score the benchmark tasks.");
+    return 0;
+  }
+  console.log(renderTable(rows));
+  console.log(`\nchart: ${writeStats(cwd, rows)}`);
+  return 0;
+}
+
+async function genesMain(argv: string[]): Promise<number> {
+  const cwd = process.cwd();
+  const pool = loadPool(cwd);
+  if (argv[0] === "export") {
+    const file = path.resolve(cwd, argv[1] ?? "gene-pack.json");
+    writeFileSync(file, exportPack(pool));
+    console.log(`exported ${pool.genes.length} genes to ${file}`);
+    return 0;
+  }
+  if (argv[0] === "import") {
+    if (!argv[1]) {
+      console.error("swarm genes import <gene-pack.json>");
+      return 2;
+    }
+    importPack(pool, readFileSync(path.resolve(cwd, argv[1]), "utf8"));
+    savePool(path.join(cwd, "genepool.json"), pool);
+    console.log(`gene pool now has ${pool.genes.length} genes in ${path.join(cwd, "genepool.json")}`);
+    return 0;
+  }
+  console.error("swarm genes export|import");
+  return 2;
 }
 
 async function hivespeakMain(argv: string[]): Promise<number> {

@@ -7,6 +7,8 @@ import { beatsParent, breed, canCarry, guardPrompt, heldOutScore, seedStrategies
 import { assembleSystem, decode, encode, evolve, loadCodebook, loadHivemind, phraseOf, writeCodebook, type Codebook } from "./hivespeak.js";
 import { frameFor, inferMode, sanitizeMode, sanitizeSlices, SLICE_BANK } from "./frame.js";
 import { assessAgent, hashText, RAGE_PROMPTS } from "./hypemen.js";
+import { createCodexProvider } from "./codex.js";
+import { breedGenes, clamp01, geneById, loadPool, mulberry32, savePool, settlePool, stampStrategies, type GenePool } from "./genes.js";
 import { createMockFetch, createMockLlm, mockSearch } from "./mock.js";
 import { createProvider, detectProvider, nextModel, resolveModels, type LLM, type ModelMap, type ProviderName } from "./provider.js";
 import { formatDryRun, planRoster } from "./roster.js";
@@ -14,6 +16,7 @@ import { execInSandbox, writeInSandbox } from "./sandbox.js";
 import { liveAgentCount, markDropout, nextWave, spawnGate } from "./scheduler.js";
 import { searchWeb, type SearchHit } from "./search.js";
 import { renderReport } from "./scribe.js";
+import { appendLedger, type LedgerRow } from "./stats.js";
 import type { AgentNode, AgentStatus, HiveMessage, Mode, PlannedNode, RunState, SelectionRule, Strategy, Verdict } from "./types.js";
 import { asStringArray, CapStop, distill, extractJson, isCapStop, iso, pool, redact, stamp, withBackoff } from "./util.js";
 import { verifyCitation, type FetchLike } from "./warden.js";
@@ -30,6 +33,9 @@ export interface RunOptions extends CapInput {
   cwd?: string;
   hivespeak?: boolean;
   hivemind?: string;
+  wildness?: number;
+  codexConcurrency?: number;
+  taskId?: string;
 }
 
 export interface RunResult {
@@ -52,6 +58,12 @@ interface Ctx {
   book: Codebook | null;
   lexicon: Codebook;
   system: string;
+  pool: GenePool;
+  poolPath: string;
+  ledgerPath: string;
+  wildness: number;
+  rng: () => number;
+  taskId: string;
 }
 
 interface Payload {
@@ -199,7 +211,7 @@ function coerceVerdict(value: unknown): Verdict {
   return "ISSUES";
 }
 
-async function applySources(agent: AgentNode, citations: { url: string; claim: string }[], ctx: Ctx): Promise<void> {
+async function applySources(state: RunState, agent: AgentNode, citations: { url: string; claim: string }[], ctx: Ctx): Promise<void> {
   agent.sources = [];
   for (const citation of citations) {
     const verdict = await verifyCitation(citation, ctx.fetchImpl);
@@ -210,6 +222,7 @@ async function applySources(agent: AgentNode, citations: { url: string; claim: s
       reason: verdict.reason,
     });
     if (!verdict.verified) agent.dropped.push({ claim: citation.claim, reason: verdict.reason });
+    if (verdict.verified && !state.firstVerifiedAt) state.firstVerifiedAt = iso(ctx.now());
   }
 }
 
@@ -338,7 +351,7 @@ async function executeDrone(state: RunState, ctx: Ctx, agent: AgentNode): Promis
     agent.verdict = coerceVerdict(payload.verdict);
     agent.output = distill(typeof payload.summary === "string" ? payload.summary : text, 800);
     const claimed = asStringArray(payload.evidence);
-    await applySources(agent, readSources(payload.sources), ctx);
+    await applySources(state, agent, readSources(payload.sources), ctx);
     finalizeEvidence(state, agent, claimed);
     agent.score = scoreAgent(agent, state.mode);
     agent.previousHash = agent.outputHash;
@@ -670,6 +683,8 @@ function strategiesFromDrones(state: RunState, generation: number): Strategy[] {
     const found = state.strategies.find((s) => s.angle === drone.slice || s.id === drone.strategyId);
     if (found) {
       drone.strategyId = found.id;
+      if (found.geneIds) drone.geneIds = [...found.geneIds];
+      if (found.wild) drone.wild = true;
       found.score = Math.max(found.score, drone.score ?? 0);
       if (!drone.prompt) drone.prompt = found.prompt;
     }
@@ -679,6 +694,10 @@ function strategiesFromDrones(state: RunState, generation: number): Strategy[] {
 
 async function runGeneration(state: RunState, ctx: Ctx, generation: number): Promise<void> {
   strategiesFromDrones(state, generation);
+  const genStart = ctx.now();
+  const calls0 = state.spend.calls;
+  const tokens0 = state.spend.tokens;
+  const verifiedBefore = state.firstVerifiedAt;
   let promoted = false;
   for (let spin = 0; spin < 40; spin++) {
     const stop = killed(state, ctx.now());
@@ -712,7 +731,57 @@ async function runGeneration(state: RunState, ctx: Ctx, generation: number): Pro
   }
   await closeWardens(state, ctx, generation);
   await runAssayer(state, ctx, generation);
+  recordGeneration(state, ctx, generation, genStart, calls0, tokens0, verifiedBefore);
   await persist(state);
+}
+
+function recordGeneration(
+  state: RunState,
+  ctx: Ctx,
+  generation: number,
+  genStart: number,
+  calls0: number,
+  tokens0: number,
+  verifiedBefore: string | undefined,
+): void {
+  const drones = state.agents.filter((a) => a.generation === generation && a.caste === "drone");
+  const sources = drones.flatMap((a) => a.sources);
+  const verified = sources.filter((s) => s.verified).length;
+  const geneIds = [...new Set(drones.flatMap((a) => a.geneIds ?? []))];
+  const wildGenesUsed = geneIds.filter((id) => {
+    const gene = geneById(ctx.pool, id);
+    return Boolean(gene && (gene.pool === "wild" || gene.wildOrigin));
+  }).length;
+  const breakthroughs = settlePool(
+    ctx.pool,
+    drones.map((a) => ({ geneIds: a.geneIds ?? [], fired: a.status === "fired", heldOut: heldOutScore(a) })),
+  );
+  savePool(ctx.poolPath, ctx.pool);
+  const ids = new Set(drones.map((d) => d.id));
+  const row: LedgerRow = {
+    at: iso(ctx.now()),
+    runId: state.id,
+    taskId: ctx.taskId,
+    generation,
+    mode: state.mode,
+    quality: {
+      assayerScore: state.agents.find((a) => a.caste === "assayer")?.score ?? state.synthesis?.score ?? 0,
+      verifiedClaimRate: sources.length === 0 ? 0 : verified / sources.length,
+    },
+    speed: {
+      wallMs: Math.max(0, ctx.now() - genStart),
+      timeToFirstVerifiedMs: !verifiedBefore && state.firstVerifiedAt ? Math.max(0, Date.parse(state.firstVerifiedAt) - genStart) : null,
+    },
+    usage: {
+      calls: state.spend.calls - calls0,
+      tokens: state.spend.tokens - tokens0,
+      agentsSpawned: state.agents.filter((a) => a.generation === generation).length,
+      fired: drones.filter((a) => a.status === "fired").length,
+      promoted: state.promotions.filter((p) => ids.has(p.fromId)).length,
+    },
+    diversity: { uniqueGenes: geneIds.length, wildGenesUsed, wildBreakthroughs: breakthroughs },
+  };
+  appendLedger(ctx.ledgerPath, row);
 }
 
 function plantDrama(agents: AgentNode[], provider: ProviderName): void {
@@ -741,6 +810,14 @@ function spawnNextGeneration(state: RunState, ctx: Ctx, generation: number): boo
     freeze: eligible.length === 0,
     reflections: failureNotes(state),
   });
+  const why = failureNotes(state).join(" | ");
+  for (const kid of kids) {
+    const parentGenes = kid.parentIds.map((id) => state.strategies.find((s) => s.id === id)?.geneIds ?? []).filter((ids) => ids.length > 0);
+    const bred = breedGenes(parentGenes, ctx.pool, state.topic, kid.angle, ctx.wildness, ctx.rng, why);
+    kid.geneIds = bred.geneIds;
+    kid.wild = bred.wild;
+    kid.prompt = guardPrompt(kid.prompt, bred.prompt);
+  }
   state.strategies.push(...kids);
   const room = state.caps.maxAgents - liveAgentCount(state.agents);
   if (room < 2) {
@@ -763,7 +840,11 @@ function spawnNextGeneration(state: RunState, ctx: Ctx, generation: number): boo
       model: modelFor("drone", ctx.models, ctx.online),
       prompt: strat?.prompt ?? state.topic,
     });
-    if (strat) drone.strategyId = strat.id;
+    if (strat) {
+      drone.strategyId = strat.id;
+      drone.geneIds = strat.geneIds ? [...strat.geneIds] : undefined;
+      drone.wild = strat.wild;
+    }
     state.agents.push(drone);
   }
   emit(state, ctx, `generation ${generation} hatched ${n} drones from the winning strategies`);
@@ -890,7 +971,13 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
   const resolved = resolveModels(providerName, process.env, file.models);
   if (resolved.note) log(`[swarm] ${resolved.note}`);
 
-  const llm = injected?.llm ?? (providerName === "mock" ? createMockLlm() : createProvider(providerName, process.env));
+  const llm =
+    injected?.llm ??
+    (providerName === "mock"
+      ? createMockLlm()
+      : providerName === "codex"
+        ? createCodexProvider({ concurrency: opts.codexConcurrency ?? file.codexConcurrency ?? 2 })
+        : createProvider(providerName, process.env));
   const fetchImpl = injected?.fetchImpl ?? (providerName === "mock" ? createMockFetch() : fetch);
   const search =
     injected?.search ??
@@ -904,6 +991,9 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
   const hiveOn = opts.hivespeak !== undefined ? opts.hivespeak : file.hivespeak !== "off";
   const hivemind = loadHivemind(cwd, opts.hivemind ?? file.hivemind);
   const system = assembleSystem(hivemind, hiveOn ? lexicon : null);
+  const pool = loadPool(cwd);
+  const wildness = clamp01(opts.wildness ?? file.wildness ?? 0.2);
+  const rng = mulberry32((opts.taskId ?? opts.topic).length * 997 + (opts.agents ?? 24));
 
   let state: RunState;
   if (opts.resume) {
@@ -965,6 +1055,12 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
       book: hiveOn ? lexicon : null,
       lexicon,
       system,
+      pool,
+      poolPath: path.join(cwd, "genepool.json"),
+      ledgerPath: path.join(cwd, "swarm-ledger.jsonl"),
+      wildness,
+      rng,
+      taskId: opts.taskId ?? "adhoc",
     };
   }
 
@@ -1033,6 +1129,15 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
       if (!strat) continue;
       agent.strategyId = strat.id;
       agent.prompt = strat.prompt;
+    }
+    stampStrategies(state.strategies, ctxNow.pool, state.topic, ctxNow.wildness, ctxNow.rng);
+    for (const agent of state.agents) {
+      if (agent.caste !== "drone") continue;
+      const strat = state.strategies.find((s) => s.id === agent.strategyId);
+      if (!strat) continue;
+      agent.prompt = strat.prompt;
+      agent.geneIds = strat.geneIds ? [...strat.geneIds] : undefined;
+      agent.wild = strat.wild;
     }
     plantDrama(state.agents, providerName);
     emit(state, ctxNow, `roster ${roster.length} planned, headroom ${plan.headroom}, mode ${state.mode}`);

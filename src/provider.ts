@@ -1,3 +1,4 @@
+import { createCodexProvider } from "./codex.js";
 import { estimateUsd } from "./pricing.js";
 import { redact } from "./util.js";
 
@@ -20,7 +21,7 @@ export interface LLM {
   complete(req: LLMRequest): Promise<LLMResponse>;
 }
 
-export type ProviderName = "openrouter" | "openai" | "groq" | "google" | "anthropic" | "mock";
+export type ProviderName = "openrouter" | "openai" | "groq" | "google" | "anthropic" | "codex" | "mock";
 
 export interface ModelMap {
   drone: string;
@@ -30,7 +31,7 @@ export interface ModelMap {
   scribe: string;
 }
 
-const PRESETS: Record<Exclude<ProviderName, "mock">, ModelMap> = {
+const PRESETS: Record<Exclude<ProviderName, "mock" | "codex">, ModelMap> = {
   openrouter: {
     drone: "openai/gpt-4o-mini",
     scout: "anthropic/claude-3.5-sonnet",
@@ -68,7 +69,7 @@ const PRESETS: Record<Exclude<ProviderName, "mock">, ModelMap> = {
   },
 };
 
-const WARDEN_ALTS: Record<Exclude<ProviderName, "mock">, string[]> = {
+const WARDEN_ALTS: Record<Exclude<ProviderName, "mock" | "codex">, string[]> = {
   openrouter: ["google/gemini-2.0-flash-001", "anthropic/claude-3.5-sonnet", "openai/gpt-4o", "openai/gpt-4o-mini"],
   openai: ["gpt-4o", "gpt-4o-mini", "o3-mini"],
   groq: ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"],
@@ -76,7 +77,7 @@ const WARDEN_ALTS: Record<Exclude<ProviderName, "mock">, string[]> = {
   anthropic: ["claude-3-5-sonnet-latest", "claude-3-5-haiku-latest"],
 };
 
-export function presetModels(name: Exclude<ProviderName, "mock">): ModelMap {
+export function presetModels(name: Exclude<ProviderName, "mock" | "codex">): ModelMap {
   return { ...PRESETS[name] };
 }
 
@@ -93,6 +94,9 @@ export function ensureDistinctWarden(models: ModelMap, name: ProviderName): { mo
       },
     };
   }
+  if (name === "codex") {
+    return { models, note: "codex uses one CLI for every caste, so the warden is not a different model" };
+  }
   if (models.warden !== models.drone) return { models };
   const alt = WARDEN_ALTS[name].find((m) => m !== models.drone);
   if (!alt) {
@@ -106,7 +110,14 @@ export function ensureDistinctWarden(models: ModelMap, name: ProviderName): { mo
 
 export function detectProvider(env: NodeJS.ProcessEnv, explicit?: string): ProviderName | null {
   if (explicit === "mock") return "mock";
-  if (explicit === "openrouter" || explicit === "openai" || explicit === "groq" || explicit === "google" || explicit === "anthropic") {
+  if (
+    explicit === "openrouter" ||
+    explicit === "openai" ||
+    explicit === "groq" ||
+    explicit === "google" ||
+    explicit === "anthropic" ||
+    explicit === "codex"
+  ) {
     return explicit;
   }
   if (env.OPENROUTER_API_KEY) return "openrouter";
@@ -129,6 +140,10 @@ function applyOverrides(models: ModelMap, env: NodeJS.ProcessEnv, file?: Partial
 
 export function resolveModels(name: ProviderName, env: NodeJS.ProcessEnv, file?: Partial<ModelMap>): { models: ModelMap; note?: string } {
   if (name === "mock") return ensureDistinctWarden(PRESETS.openai, "mock");
+  if (name === "codex") {
+    const models: ModelMap = { drone: "codex", scout: "codex", warden: "codex", assayer: "codex", scribe: "codex" };
+    return { models, note: "codex uses one CLI for every caste, so the warden is not a different model" };
+  }
   const base = applyOverrides(presetModels(name), env, file);
   return ensureDistinctWarden(base, name);
 }
@@ -205,6 +220,10 @@ async function anthropicComplete(apiKey: string, req: LLMRequest, fetchImpl: typ
 }
 
 export function createProvider(name: Exclude<ProviderName, "mock">, env: NodeJS.ProcessEnv, fetchImpl: typeof fetch = fetch): LLM {
+  if (name === "codex") {
+    const concurrency = Number(env.SWARM_CODEX_CONCURRENCY);
+    return createCodexProvider({ concurrency: Number.isFinite(concurrency) && concurrency > 0 ? concurrency : 2 });
+  }
   if (name === "openrouter") {
     const key = env.OPENROUTER_API_KEY;
     if (!key) throw new Error("OPENROUTER_API_KEY is not set");

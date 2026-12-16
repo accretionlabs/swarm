@@ -1,0 +1,13 @@
+{
+  "name": "accretionlabs",
+  "owner": {
+    "name": "Accretion Labs"
+  },
+  "plugins": [
+    {
+      "name": "swarm",
+      "source": "./",
+      "description": "We are the swarm. Recursive agent swarm with a gene pool."
+    }
+  ]
+}

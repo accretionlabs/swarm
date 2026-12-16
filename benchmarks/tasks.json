@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "roguelike-ideas",
+      "mode": "ideas",
+      "topic": "Name three indie roguelike mechanics and one way each can fail."
+    },
+    {
+      "id": "rogue-year",
+      "mode": "research",
+      "topic": "What year was the game Rogue released, and who wrote it?"
+    },
+    {
+      "id": "ok-fn",
+      "mode": "code",
+      "topic": "Write a one-file Node script that prints ok."
+    }
+  ]
+}

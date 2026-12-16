@@ -1,6 +1,6 @@
 {
   "name": "@accretionlabs/swarm",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "description": "We are the swarm. A recursive agent-swarm orchestrator that fires the useless and breeds the winners.",
   "type": "module",
   "bin": {
@@ -18,7 +18,11 @@
     "LICENSE",
     "swarm.config.example.json",
     "HIVEMIND.md",
-    "hivespeak.json"
+    "hivespeak.json",
+    "genepool.seed.json",
+    "benchmarks",
+    ".claude-plugin",
+    ".cursor-plugin"
   ],
   "scripts": {
     "build": "tsc -p tsconfig.json",

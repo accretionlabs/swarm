@@ -4,3 +4,7 @@ brood-runs/
 .env
 *.log
 .DS_Store
+genepool.json
+swarm-ledger.jsonl
+swarm-stats.html
+gene-pack.json

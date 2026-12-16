@@ -8,6 +8,8 @@
     "scribe": "openai/gpt-4o-mini"
   },
   "hivespeak": "on",
+  "wildness": 0.2,
+  "codexConcurrency": 2,
   "hivemind": "HIVEMIND.md",
   "caps": {
     "agents": 24,

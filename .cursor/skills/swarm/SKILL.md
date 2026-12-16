@@ -16,7 +16,7 @@ Examples: `/swarm 100 best indie roguelike mechanics`, `/swarm 30 how the 2008 f
 
 The count is the agent cap. Everything after it is the topic. Do not ask the user a follow-up. Once the swarm starts, it finishes: re-plan, swap approach, fire what is useless, and ship the best verified result plus an honest gaps list.
 
-If the `swarm` CLI is on PATH, or this repo is checked out (`node dist/cli.js` / `npx .`), run that for `--dry-run`, `--provider mock`, `--resume`, or when the user wants `brood-runs/<id>/report.md` with HTTP citation checks. Otherwise run the protocol below with Cursor's Task tool: `subagent_type: generalPurpose`, parallel, one message. Do not stop to ask which.
+Run the bundled engine when it can score, breed, and keep stats. Look for the CLI in this order: `swarm` on PATH, then `node dist/cli.js` in the plugin root (the directory that contains `.cursor-plugin/plugin.json`). If a model key is set, or `swarm doctor` says the Codex CLI is logged in, run that engine (`--provider codex` when the login is what you have). It owns scoring, the gene pool, and `swarm stats`. If no key and no Codex login, fan out below with the Task tool (`generalPurpose`, parallel, one message). Do not stop to ask which.
 
 ## Frame
 

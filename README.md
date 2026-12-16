@@ -11,7 +11,7 @@
 
 Fire the useless. Breed the winners.
 
-Swarm is the ultimate evolving system. The agents evolve: useless ones get fired, winners get promoted and cloned. The prompts evolve: each generation keeps what scored and recombines it, with a short note on why the fired ones died. The language evolves: Hivespeak, a compressed code for agent-to-agent traffic. The identity does not. `HIVEMIND.md` is fixed, so the hive cannot drift away from its own creed.
+Swarm is the ultimate evolving system. The agents evolve: useless ones get fired, winners get promoted and cloned. The prompts evolve as genes: small subskills that cross, mutate, and keep a note on why the fired ones died. About 20% of each generation is wild on purpose. The language evolves: Hivespeak, a compressed code for agent-to-agent traffic. The identity does not. `HIVEMIND.md` is fixed, so the hive cannot drift away from its own creed.
 
 It is an open-source recursive swarm orchestrator for people who have tokens to burn and a topic they want covered. Research, reference hunting, parallel code attempts, or a ranked pile of ideas. A Scout designs the roster. Broodmothers split the work. Drones distill. Wardens check sources. An Assayer picks a base and grafts. Hypemen escalate, then fire. A Scribe writes the report in English.
 
@@ -23,7 +23,23 @@ Defaults are generous. A 24-agent run with two generations will call models unti
 
 ## Install
 
-Node 20+. No runtime dependencies except `js-tiktoken`, used to check that Hivespeak codes are actually one token.
+The plugin is the primary path. The standalone CLI still works.
+
+Claude Code, one shot from this repo's marketplace:
+
+```bash
+claude plugin marketplace add accretionlabs/swarm && claude plugin install swarm@accretionlabs
+```
+
+Cursor, one shot into the local plugin folder:
+
+```bash
+git clone --depth 1 https://github.com/accretionlabs/swarm.git "${HOME}/.cursor/plugins/local/swarm"
+```
+
+The plugin bundles the `/swarm` skill and the engine. The skill runs the bundled CLI (`$CLAUDE_PLUGIN_ROOT/dist/cli.js`, or `dist/cli.js` in the plugin root) when a model key or a Codex login is available, because that path does the scoring, the gene pool, and the stats. With no key and no Codex login, `/swarm` falls back to the host's native subagents. Build the engine once inside the plugin checkout if `dist/` is missing: `npm install`.
+
+Standalone CLI, Node 20+. The only runtime dependency is `js-tiktoken`, used to check that Hivespeak codes are one token.
 
 ```bash
 npm install
@@ -53,7 +69,9 @@ docker run --rm -e OPENROUTER_API_KEY -e TAVILY_API_KEY -v "$PWD:/work" swarm --
 
 Copy `.env.example` to `.env`. Copy `swarm.config.example.json` to `swarm.config.json`. Never commit keys.
 
-Model keys, first hit wins unless `SWARM_PROVIDER` or `--provider` is set: `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `GOOGLE_API_KEY` or `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`. OpenRouter is the first-class path. Warden model is forced off the drone model when they collide.
+Model keys, first hit wins unless `SWARM_PROVIDER` or `--provider` is set: `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `GOOGLE_API_KEY` or `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`. OpenRouter is the first-class API path. Warden model is forced off the drone model when they collide.
+
+`--provider codex` skips the API key and runs each call through `codex exec` (non-interactive, ephemeral, workspace-write sandbox, prompt on stdin). You need the Codex CLI installed and a ChatGPT login (`codex login`). Concurrency defaults to 2 (`--codex-concurrency` or `SWARM_CODEX_CONCURRENCY`) so a subscription does not get stampeded. Rate-limit replies back off and retry. `swarm doctor` prints `cli: installed|missing` and `login: yes|no|unknown`. It does not print tokens or `auth.json`. Codex uses one CLI for every caste, so the warden is not a different model on that provider.
 
 Search keys, first hit wins: `TAVILY_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY`, `SERPER_API_KEY`. With no search key, OpenRouter drones fall back to a `:online` model. If there is still nothing to cite, the drone says so. Wardens drop any URL that does not resolve and support the claim. The report does not invent citations.
 
@@ -74,6 +92,9 @@ swarm --mode refs --agents 20 "primary sources on the antoffee process"
 swarm --mode ideas --generations 3 "names for a swarm orchestrator"
 swarm --no-limits --budget 50 "a topic you actually want covered"
 swarm --resume brood-runs/<id>
+swarm --provider codex --codex-concurrency 2 --agents 12 "a topic, billed to ChatGPT"
+swarm --wildness 0.35 --generations 3 "look for a weird mechanism"
+swarm stats run --generations 2 --provider mock
 swarm --hivespeak off --agents 8 "same topic, chatty wires"
 swarm --hivemind ./my-hive.md "same topic, your creed"
 swarm hivespeak bench
@@ -100,6 +121,36 @@ Modes: `research`, `refs`, `code`, `ideas`, or `auto` (the Scout's guess). Selec
 | Scribe | Writes `report.md` from verified state. Humans never read Hivespeak. |
 
 Any drone can become a broodmother for its slice, until the depth cap. Headroom in the roster is for respawn, promotion, and one replan. A dropped worker is N-1, logged, not a pass. A gap is not a pass.
+
+## Genes
+
+A drone is a handful of genes, not one blob of prompt. Each gene is a short subskill: "Always cross-check 2 independent sources.", "Search forums first.", "Draft 3 alternatives, then pick." The seed lives in `genepool.seed.json`. The first run writes `genepool.json` next to you and keeps fitness there: uses, wins, fires, and a win rate.
+
+Breeding is selection, crossover, and mutation. Selection is the existing fire-and-promote rule. Crossover swaps gene sets from two parents. Mutation rewrites, inserts, or deletes one gene. With a real model the rewrite is one LLM call that sees why the last agents failed. The mock and the fallback mutator do the same edit locally. `--wildness 0.2` (0 to 1) means about one genome in five carries a wild gene. Wild genes include an emotion family in the EmotionPrompt style: last hope, unhinged confidence, the underdog genius, the contrarian, the remembered dream. A wild gene that verifies moves into the conventional pool and keeps `wildOrigin`, so `swarm stats` can show the breakthrough. A wild gene that gets fired stays wild.
+
+HIVEMIND.md still wraps every call. Genes do not edit it. Guardrails in that file apply to conventional genes and wild ones.
+
+```bash
+swarm genes export gene-pack.json
+swarm genes import gene-pack.json
+```
+
+That pack is the seam for a future shared pool. Nothing here phones home.
+
+A seeded draw of 200 genomes at wildness 0.2 (mulberry32 seed 7) came out 40 wild, which is 20%.
+
+## Stats
+
+`swarm stats` reads `swarm-ledger.jsonl` and prints a table. It also writes `swarm-stats.html`, a self-contained page with an SVG of score, verified rate, and firings. Token spend is on the table so you can see the burn. It is not a number to minimize.
+
+`swarm stats run` executes the fixed tasks in `benchmarks/tasks.json` (copy that file into `./benchmarks/tasks.json` to extend it) so each generation is scored on the same work. Every normal run also appends a ledger row per generation.
+
+```bash
+swarm stats
+swarm stats run --generations 2 --provider mock
+```
+
+Columns: Assayer score, Warden-verified claim rate, wall time, time to first verified result, calls, tokens, agents spawned, fired, promoted, distinct genes, wild genes used, and which wild genes broke through.
 
 ## How a run moves
 
@@ -193,4 +244,6 @@ Tests cover caps, the scheduler, firing and selection, Warden URL checks (mocked
 - Hivespeak is validated on `cl100k_base`. A model with a different tokenizer can split a code that this one keeps whole.
 - Hypeman rage text is a fixed ladder. The decision to fire is measured (timeout, repeat, empty evidence, low score).
 - Dollar figures are a blended sticker price, not an invoice.
-- No live dashboard. That is the point. The artifact is the report.
+- No live dashboard. That is the point. The artifact is the report and `swarm-stats.html`.
+- Codex was not installed in the environment that measured this tree, so the provider is tested with a fake `codex exec`, not a ChatGPT account.
+- The emotion genes are prompting flavor. They do not lift the HIVEMIND guardrails.
