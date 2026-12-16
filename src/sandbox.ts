@@ -39,7 +39,8 @@ export interface ExecResult {
 /** sh on Unix. cmd.exe on Windows. Never assumes `sh` exists. */
 export function sandboxCommand(command: string, platform: NodeJS.Platform = process.platform): { command: string; args: string[] } {
   if (platform === "win32") {
-    return { command: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c", command] };
+    // /s strips one leading and one trailing quote, so quotes inside the command survive.
+    return { command: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c", `"${command}"`] };
   }
   return { command: "sh", args: ["-c", command] };
 }

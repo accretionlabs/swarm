@@ -18,9 +18,11 @@ test("the sandbox shell is sh on unix and cmd on windows", () => {
   const unix = sandboxCommand("node -e \"process.stdout.write('ok')\"", "linux");
   assert.equal(unix.command, "sh");
   assert.deepEqual(unix.args[0], "-c");
-  const win = sandboxCommand("node -e \"process.stdout.write('ok')\"", "win32");
+  const script = "node -e \"process.stdout.write('ok')\"";
+  const win = sandboxCommand(script, "win32");
   assert.match(win.command, /cmd\.exe$/i);
   assert.deepEqual(win.args.slice(0, 3), ["/d", "/s", "/c"]);
+  assert.equal(win.args[3], `"${script}"`);
   assert.doesNotMatch(win.command, /^sh$/);
 });
 

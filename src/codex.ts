@@ -142,24 +142,25 @@ export function findCodexBin(opts: {
   list?: (dir: string) => string[];
 }): string | null {
   const platform = opts.platform ?? process.platform;
+  const fsPath = platform === "win32" ? path.win32 : path.posix;
   const exists = opts.exists ?? existsSync;
   const list = opts.list ?? ((dir: string) => (exists(dir) ? readdirSync(dir) : []));
   const pathEnv = opts.env.PATH ?? opts.env.Path ?? opts.env.path ?? "";
   const exts = platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
-  for (const dir of pathEnv.split(path.delimiter)) {
+  for (const dir of pathEnv.split(fsPath.delimiter)) {
     if (!dir) continue;
     for (const ext of exts) {
-      const candidate = path.join(dir, `codex${ext}`);
+      const candidate = fsPath.join(dir, `codex${ext}`);
       if (exists(candidate)) return candidate;
     }
   }
   if (platform !== "win32") return null;
   const local = opts.env.LOCALAPPDATA;
   if (!local) return null;
-  const root = path.join(local, "OpenAI", "Codex", "bin");
+  const root = fsPath.join(local, "OpenAI", "Codex", "bin");
   if (!exists(root)) return null;
   for (const name of list(root)) {
-    const exe = path.join(root, name, "codex.exe");
+    const exe = fsPath.join(root, name, "codex.exe");
     if (exists(exe)) return exe;
   }
   return null;

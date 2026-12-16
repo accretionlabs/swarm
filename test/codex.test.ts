@@ -51,15 +51,16 @@ test("codex skips the git repo check and surfaces stderr", async () => {
 });
 
 test("doctor finds codex on PATH and in the Windows desktop bundle", () => {
+  const expected = path.posix.join("/opt/bin", "codex");
   const bin = findCodexBin({
     env: { PATH: "/opt/bin" },
     platform: "linux",
-    exists: (file) => file === "/opt/bin/codex",
+    exists: (file) => file === expected,
   });
-  assert.equal(bin, "/opt/bin/codex");
-  const local = path.join("/tmp", "localapp");
-  const root = path.join(local, "OpenAI", "Codex", "bin");
-  const exe = path.join(root, "0.177.1", "codex.exe");
+  assert.equal(bin, expected);
+  const local = "C:\\Users\\me\\AppData\\Local";
+  const root = path.win32.join(local, "OpenAI", "Codex", "bin");
+  const exe = path.win32.join(root, "0.177.1", "codex.exe");
   const bundled = findCodexBin({
     env: { PATH: "", LOCALAPPDATA: local },
     platform: "win32",
