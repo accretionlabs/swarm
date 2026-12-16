@@ -1,6 +1,18 @@
 import { spawn } from "node:child_process";
+import { existsSync, readdirSync } from "node:fs";
+import path from "node:path";
 import { countTokens } from "./tokenize.js";
 import type { LLM, LLMRequest, LLMResponse } from "./provider.js";
+
+/** Non-interactive Codex. `--skip-git-repo-check` is required outside a trusted git repo. */
+export const CODEX_ARGS = [
+  "exec",
+  "--ephemeral",
+  "--skip-git-repo-check",
+  "--sandbox",
+  "workspace-write",
+  "Follow the task on stdin. Reply with the final answer only.",
+];
 
 export interface CodexRun {
   code: number;
@@ -81,7 +93,8 @@ export function createCodexProvider(opts: {
             continue;
           }
           if (run.code !== 0 && !run.stdout.trim()) {
-            throw new Error(`codex exec exited ${run.code}`);
+            const errText = run.stderr.trim().slice(0, 800) || "no stderr";
+            throw new Error(`codex exec exited ${run.code}: ${errText}`);
           }
           const text = parseCodexOutput(run);
           const tokens = countTokens(prompt) + countTokens(text);
@@ -95,7 +108,7 @@ export function createCodexProvider(opts: {
 
 export function execCodex(bin: string, prompt: string): Promise<CodexRun> {
   return new Promise((resolve, reject) => {
-    const child = spawn(bin, ["exec", "--ephemeral", "--sandbox", "workspace-write", "Follow the task on stdin. Reply with the final answer only."], {
+    const child = spawn(bin, CODEX_ARGS, {
       stdio: ["pipe", "pipe", "pipe"],
     });
     child.stdin.end(prompt);
@@ -116,6 +129,40 @@ export function execCodex(bin: string, prompt: string): Promise<CodexRun> {
 export interface CodexDoctor {
   installed: boolean;
   loggedIn: "yes" | "no" | "unknown";
+}
+
+/**
+ * PATH scan that works without `command -v`. On Windows, also checks the
+ * Codex desktop app's bundled CLI under %LOCALAPPDATA%\\OpenAI\\Codex\\bin\\*\\codex.exe.
+ */
+export function findCodexBin(opts: {
+  env: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
+  exists?: (file: string) => boolean;
+  list?: (dir: string) => string[];
+}): string | null {
+  const platform = opts.platform ?? process.platform;
+  const exists = opts.exists ?? existsSync;
+  const list = opts.list ?? ((dir: string) => (exists(dir) ? readdirSync(dir) : []));
+  const pathEnv = opts.env.PATH ?? opts.env.Path ?? opts.env.path ?? "";
+  const exts = platform === "win32" ? [".exe", ".cmd", ".bat", ""] : [""];
+  for (const dir of pathEnv.split(path.delimiter)) {
+    if (!dir) continue;
+    for (const ext of exts) {
+      const candidate = path.join(dir, `codex${ext}`);
+      if (exists(candidate)) return candidate;
+    }
+  }
+  if (platform !== "win32") return null;
+  const local = opts.env.LOCALAPPDATA;
+  if (!local) return null;
+  const root = path.join(local, "OpenAI", "Codex", "bin");
+  if (!exists(root)) return null;
+  for (const name of list(root)) {
+    const exe = path.join(root, name, "codex.exe");
+    if (exists(exe)) return exe;
+  }
+  return null;
 }
 
 /** Never returns command output. Status words only. */

@@ -74,6 +74,33 @@ test("spawnGate refuses a new agent past the cap and past max depth", () => {
   if (!deep.ok) assert.match(deep.reason, /depth/);
 });
 
+test("the cap is the live population of one generation", () => {
+  const { caps } = effectiveCaps({ agents: 4, depth: 2 });
+  const previous = drone("old", 1, "pass");
+  const next = spawnGate({
+    agents: [previous],
+    caps,
+    spend: { calls: 0, tokens: 0, usd: 0 },
+    startedAt: 0,
+    now: 1,
+    depth: 1,
+    generation: 2,
+  });
+  assert.equal(next.ok, true);
+  const fired = drone("d", 1, "fired");
+  const respawn = spawnGate({
+    agents: [drone("a", 1), drone("b", 1), drone("c", 1), fired],
+    caps,
+    spend: { calls: 0, tokens: 0, usd: 0 },
+    startedAt: 0,
+    now: 1,
+    depth: 1,
+    generation: 1,
+  });
+  assert.equal(respawn.ok, true);
+  assert.equal(liveAgentCount([fired, drone("still", 1)], 1), 1);
+});
+
 test("dropout keeps the count honest and is not a pass", () => {
   const agent = drone("gone", 1);
   markDropout(agent, "worker vanished", "2026-12-16T00:00:00.000Z");

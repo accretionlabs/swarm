@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { codexDoctor } from "./codex.js";
+import { codexDoctor, findCodexBin } from "./codex.js";
 import type { ModelMap } from "./provider.js";
 import type { Mode, SelectionRule } from "./types.js";
 
@@ -61,14 +61,12 @@ export function loadConfigFile(cwd: string, explicit?: string): FileConfig {
 }
 
 export function probeCodex(): { installed: boolean; loggedIn: "yes" | "no" | "unknown" } {
+  const bin = findCodexBin({ env: process.env });
   return codexDoctor({
-    which: () => {
-      const found = spawnSync("command", ["-v", "codex"], { encoding: "utf8" });
-      const line = (found.stdout || "").trim().split("\n")[0] ?? "";
-      return found.status === 0 && line ? line : null;
-    },
+    which: () => bin,
     login: () => {
-      const status = spawnSync("codex", ["login", "status"], { encoding: "utf8", timeout: 8_000 });
+      if (!bin) return { ok: false, loggedIn: false };
+      const status = spawnSync(bin, ["login", "status"], { encoding: "utf8", timeout: 8_000 });
       const text = `${status.stdout ?? ""}\n${status.stderr ?? ""}`;
       if (status.error || status.status === null) return { ok: false, loggedIn: false };
       const loggedIn = /logged in|signed in|chatgpt/i.test(text) && !/not logged in|signed out/i.test(text);

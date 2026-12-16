@@ -1,4 +1,4 @@
-import { capBlock, type SpendSnap } from "./caps.js";
+import { capBlock, RUNAWAY, type SpendSnap } from "./caps.js";
 import { TERMINAL, type AgentNode, type AgentStatus, type Caps } from "./types.js";
 
 export function isTerminal(status: AgentStatus): boolean {
@@ -26,8 +26,17 @@ export function nextWave(input: WaveInput): AgentNode[] {
   return pending.filter((a) => a.depth === deepest);
 }
 
-export function liveAgentCount(agents: AgentNode[]): number {
-  return agents.filter((a) => a.status !== "dropped").length;
+/**
+ * Live population. Fired and dropped agents free their slot.
+ * Pass a generation to ignore every other generation, so the cap is not a
+ * lifetime total and a small run can still breed.
+ */
+export function liveAgentCount(agents: AgentNode[], generation?: number): number {
+  return agents.filter((a) => {
+    if (a.status === "dropped" || a.status === "fired") return false;
+    if (generation !== undefined && a.generation !== generation) return false;
+    return true;
+  }).length;
 }
 
 export function spawnGate(opts: {
@@ -37,9 +46,14 @@ export function spawnGate(opts: {
   startedAt: number;
   now: number;
   depth: number;
+  /** When set, only this generation's living agents count against `--agents`. */
+  generation?: number;
 }): { ok: true } | { ok: false; reason: string } {
+  if (opts.agents.length + 1 > RUNAWAY.maxAgents) {
+    return { ok: false, reason: `runaway agent kill switch ${RUNAWAY.maxAgents}` };
+  }
   const snap: SpendSnap = {
-    agents: liveAgentCount(opts.agents) + 1,
+    agents: liveAgentCount(opts.agents, opts.generation) + 1,
     calls: opts.spend.calls,
     tokens: opts.spend.tokens,
     usd: opts.spend.usd,

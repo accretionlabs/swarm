@@ -1,6 +1,7 @@
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { EvoEvent, RunState } from "./types.js";
 
 export interface LedgerRow {
   at: string;
@@ -25,6 +26,8 @@ export interface LedgerRow {
     redeemed: number;
     redeemedMean: number;
     otherMean: number;
+    freshMean: number;
+    rivals: number;
     causes: Record<string, number>;
     breakdown: string;
   };
@@ -33,10 +36,27 @@ export interface LedgerRow {
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 export const BUNDLED_TASKS = path.resolve(HERE, "..", "benchmarks", "tasks.json");
 
+export interface RubricCheck {
+  id: string;
+  kind: "min-lines" | "includes" | "unique-lines";
+  n?: number;
+  text?: string;
+}
+
+export interface BenchTest {
+  name: string;
+  command: string;
+  expect: string;
+}
+
 export interface BenchTask {
   id: string;
   mode: "research" | "refs" | "code" | "ideas";
   topic: string;
+  slices?: string[];
+  facts?: string[];
+  tests?: BenchTest[];
+  rubric?: RubricCheck[];
 }
 
 export function loadTasks(cwd: string): BenchTask[] {
@@ -84,7 +104,79 @@ export function renderTable(rows: LedgerRow[]): string {
     ].join(" ");
   });
   const causes = rows.map((r) => r.ecology?.breakdown).filter(Boolean);
-  return [head, ...body, ...causes].join("\n");
+  const redeemed = rows
+    .filter((r) => (r.ecology?.redeemed ?? 0) > 0)
+    .map((r) => {
+      const fresh = r.ecology?.freshMean ?? r.ecology?.otherMean ?? 0;
+      return `gen ${r.generation} redeemed ${r.ecology!.redeemedMean.toFixed(1)} vs fresh ${fresh.toFixed(1)}`;
+    });
+  return [head, ...body, ...causes, ...redeemed].join("\n");
+}
+
+function eventGeneration(event: EvoEvent, last: number): number {
+  return event.generation > 0 ? event.generation : last;
+}
+
+/** Ledger rows from the run record. Counts come from its events and timings, not a side tally. */
+export function rowsFromRun(state: RunState): LedgerRow[] {
+  const marks = state.timings ?? [];
+  const last = marks.reduce((max, mark) => Math.max(max, mark.generation), 1);
+  return [...marks]
+    .sort((a, b) => a.generation - b.generation)
+    .map((mark) => {
+      const events = (state.evolution ?? []).filter((event) => eventGeneration(event, last) === mark.generation);
+      const count = (kind: EvoEvent["kind"]) => events.filter((event) => event.kind === kind).length;
+      const autopsies = (state.autopsies ?? []).filter((autopsy) => autopsy.generation === mark.generation);
+      const causes: Record<string, number> = {};
+      for (const autopsy of autopsies) causes[autopsy.cause] = (causes[autopsy.cause] ?? 0) + 1;
+      const drones = state.agents.filter((agent) => agent.generation === mark.generation && agent.caste === "drone");
+      const realities = drones.map((agent) => agent.reality).filter((n): n is number => n !== undefined);
+      const redeemed = drones.filter((agent) => agent.redeemed);
+      const fresh = drones.filter((agent) => !agent.redeemed);
+      const mean = (list: typeof drones) => (list.length ? list.reduce((n, agent) => n + (agent.score ?? 0), 0) / list.length : 0);
+      const parts = Object.entries(causes)
+        .sort((a, b) => b[1] - a[1])
+        .map(([cause, n]) => `${Math.round((100 * n) / autopsies.length)}% ${cause}`);
+      return {
+        at: state.finishedAt ?? new Date(mark.endMs).toISOString(),
+        runId: state.id,
+        taskId: state.taskId ?? "adhoc",
+        generation: mark.generation,
+        mode: state.mode,
+        quality: { assayerScore: mark.assayerScore, verifiedClaimRate: mark.verifiedClaimRate },
+        speed: { wallMs: Math.max(0, mark.endMs - mark.startMs), timeToFirstVerifiedMs: mark.timeToFirstVerifiedMs },
+        usage: {
+          calls: mark.calls,
+          tokens: mark.tokens,
+          agentsSpawned: mark.agentsSpawned,
+          fired: mark.fired,
+          promoted: mark.promoted,
+        },
+        diversity: {
+          uniqueGenes: mark.uniqueGenes,
+          wildGenesUsed: mark.wildGenesUsed,
+          wildBreakthroughs: mark.wildBreakthroughs,
+        },
+        ecology: {
+          flaws: count("flaw"),
+          realityMean: realities.length ? realities.reduce((n, v) => n + v, 0) / realities.length : 0,
+          thefts: count("theft"),
+          migrations: count("migration"),
+          extinctions: count("extinction"),
+          deaths: count("death"),
+          rebirths: count("rebirth"),
+          starved: count("starve"),
+          psyop: count("psyop"),
+          redeemed: redeemed.length,
+          redeemedMean: mean(redeemed),
+          otherMean: mean(fresh),
+          freshMean: mean(fresh),
+          rivals: count("rival"),
+          causes,
+          breakdown: parts.length ? `Gen ${mark.generation}: ${parts.join(", ")}` : "",
+        },
+      };
+    });
 }
 
 function series(rows: LedgerRow[], pick: (r: LedgerRow) => number): string {

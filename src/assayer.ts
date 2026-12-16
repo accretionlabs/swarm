@@ -31,6 +31,29 @@ export function scoreAgent(agent: Pick<AgentNode, "verdict" | "evidence" | "sour
   return Math.max(0, Math.min(100, score));
 }
 
+/**
+ * PASS with evidence clears the slice.
+ * ISSUES that still have findings are a partial, not an empty gap.
+ */
+export function sliceStanding(
+  agents: Pick<AgentNode, "verdict" | "score" | "evidence" | "output" | "status">[],
+): "pass" | "partial" | "empty" {
+  const live = agents.filter((a) => a.status !== "fired" && a.status !== "dropped");
+  if (live.some((a) => a.verdict === "PASS" && a.evidence.length > 0)) return "pass";
+  const issues = live.filter((a) => a.verdict === "ISSUES" && (a.evidence.length > 0 || (a.output ?? "").trim().length > 0));
+  return issues.length > 0 ? "partial" : "empty";
+}
+
+export function partialGap(agents: Pick<AgentNode, "verdict" | "score" | "evidence" | "output" | "status">[]): string {
+  const issues = agents.filter((a) => a.status !== "fired" && a.status !== "dropped" && a.verdict === "ISSUES");
+  const best = issues.reduce((max, a) => Math.max(max, a.score ?? 0), 0);
+  const findings = issues
+    .flatMap((a) => (a.evidence.length > 0 ? a.evidence : [(a.output ?? "").trim()]))
+    .filter((line) => line.length > 0)
+    .slice(0, 3);
+  return `partial: ISSUES score ${best}; ${findings.join("; ") || "findings recorded"}`;
+}
+
 export function toScored(agent: AgentNode): Scored {
   return {
     id: agent.id,

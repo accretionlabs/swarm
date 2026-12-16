@@ -106,6 +106,20 @@ function payloadFor(user: string): string {
       sources: [],
     });
   }
+  if (role === "drone" && /MODE: code/.test(user) && /ok\.js|prints ok/i.test(user)) {
+    if (/TOOL write/.test(user) && !/TOOL exec/.test(user)) {
+      return JSON.stringify({ tool: "exec", command: "node ok.js" });
+    }
+    if (!/TOOL /.test(user)) {
+      return JSON.stringify({ tool: "write", path: "ok.js", content: "process.stdout.write('ok')\n" });
+    }
+    return JSON.stringify({
+      verdict: "PASS",
+      summary: "ok.js prints ok",
+      evidence: ["node ok.js exited 0"],
+      sources: [],
+    });
+  }
   const page = pageFor(slice);
   const rich = user.includes("SEED: winner");
   const claims = rich ? [page.claims[0], page.claims[1]] : [page.claims[0]];

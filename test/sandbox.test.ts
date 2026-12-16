@@ -3,7 +3,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { execInSandbox, resolveInSandbox, writeInSandbox } from "../src/sandbox.js";
+import { execInSandbox, resolveInSandbox, sandboxCommand, writeInSandbox } from "../src/sandbox.js";
 
 test("sandbox writes stay inside and escapes throw", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "swarm-box-"));
@@ -12,6 +12,16 @@ test("sandbox writes stay inside and escapes throw", async () => {
   assert.equal(resolveInSandbox(root, "nested/hello.txt"), target);
   assert.throws(() => resolveInSandbox(root, "../outside.txt"), /escapes sandbox/);
   assert.throws(() => resolveInSandbox(root, "/etc/passwd"), /escapes sandbox/);
+});
+
+test("the sandbox shell is sh on unix and cmd on windows", () => {
+  const unix = sandboxCommand("node -e \"process.stdout.write('ok')\"", "linux");
+  assert.equal(unix.command, "sh");
+  assert.deepEqual(unix.args[0], "-c");
+  const win = sandboxCommand("node -e \"process.stdout.write('ok')\"", "win32");
+  assert.match(win.command, /cmd\.exe$/i);
+  assert.deepEqual(win.args.slice(0, 3), ["/d", "/s", "/c"]);
+  assert.doesNotMatch(win.command, /^sh$/);
 });
 
 test("shell denylist refuses curl and publish", async () => {

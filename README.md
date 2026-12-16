@@ -71,7 +71,7 @@ Copy `.env.example` to `.env`. Copy `swarm.config.example.json` to `swarm.config
 
 Model keys, first hit wins unless `SWARM_PROVIDER` or `--provider` is set: `OPENROUTER_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `GOOGLE_API_KEY` or `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`. OpenRouter is the first-class API path. Warden model is forced off the drone model when they collide.
 
-`--provider codex` skips the API key and runs each call through `codex exec` (non-interactive, ephemeral, workspace-write sandbox, prompt on stdin). You need the Codex CLI installed and a ChatGPT login (`codex login`). Concurrency defaults to 2 (`--codex-concurrency` or `SWARM_CODEX_CONCURRENCY`) so a subscription does not get stampeded. Rate-limit replies back off and retry. `swarm doctor` prints `cli: installed|missing` and `login: yes|no|unknown`. It does not print tokens or `auth.json`. Codex uses one CLI for every caste, so the warden is not a different model on that provider.
+`--provider codex` skips the API key and runs each call through `codex exec --ephemeral --skip-git-repo-check --sandbox workspace-write` (prompt on stdin). The git-repo flag is what lets it run outside a trusted checkout. You need the Codex CLI installed and a ChatGPT login (`codex login`). Concurrency defaults to 2 (`--codex-concurrency` or `SWARM_CODEX_CONCURRENCY`) so a subscription does not get stampeded. Rate-limit replies back off and retry. A non-zero exit puts the CLI's stderr in the log and under **Provider errors** in the report. Swarm does not swap to another provider's model when a call fails. Codex stays on codex, or the agent is marked blocked. `swarm doctor` prints `cli: installed|missing` and `login: yes|no|unknown`. It does not print tokens or `auth.json`. It finds `codex` on `PATH`, and on Windows it also looks for the desktop app's bundled CLI at `%LOCALAPPDATA%\OpenAI\Codex\bin\*\codex.exe`. Codex uses one CLI for every caste, so the warden is not a different model on that provider.
 
 Search keys, first hit wins: `TAVILY_API_KEY`, `BRAVE_API_KEY`, `EXA_API_KEY`, `SERPER_API_KEY`. With no search key, OpenRouter drones fall back to a `:online` model. If there is still nothing to cite, the drone says so. Wardens drop any URL that does not resolve and support the claim. The report does not invent citations.
 
@@ -97,6 +97,7 @@ swarm --wildness 0.35 --generations 3 "look for a weird mechanism"
 swarm stats run --generations 2 --provider mock
 swarm --hivespeak off --agents 8 "same topic, chatty wires"
 swarm --hivemind ./my-hive.md "same topic, your creed"
+swarm bench --provider mock
 swarm hivespeak bench
 swarm hivespeak decode brood-runs/<id>/run.json
 swarm hivespeak evolve brood-runs
@@ -104,7 +105,7 @@ swarm hivespeak evolve brood-runs
 
 `/swarm 100 best indie roguelike mechanics` is the same shape: a count, then the topic.
 
-Output lands in `./brood-runs/<timestamp>/report.md` and `run.json`. The report is English. The Firing Log is the part you screenshot. `run.json` holds the tree, scores, firings, promotions, sources, and the Hivespeak wires.
+Output lands in `./brood-runs/<timestamp>/report.md` and `run.json`. The report is English. The Evolution Log is the part you screenshot. `run.json` holds the tree, scores, firings, promotions, sources, and the Hivespeak wires. `--agents N` is the live population of one generation. Fired drones free their slot. The next generation gets its own N, so `--agents 6 --generations 3` still breeds. The runaway kill switch still counts every agent the process has created.
 
 Modes: `research`, `refs`, `code`, `ideas`, or `auto` (the Scout's guess). Selection: `first-pass`, `rank-all`, `best-of`. Code defaults to `best-of`.
 
@@ -120,7 +121,7 @@ Modes: `research`, `refs`, `code`, `ideas`, or `auto` (the Scout's guess). Selec
 | Hypeman | Timeouts, repeated output, empty evidence, low scores. Nudge, rage, fire. One respawn. |
 | Scribe | Writes `report.md` from verified state. Humans never read Hivespeak. |
 
-Any drone can become a broodmother for its slice, until the depth cap. Headroom in the roster is for respawn, promotion, and one replan. A dropped worker is N-1, logged, not a pass. A gap is not a pass.
+Any drone can become a broodmother for its slice, until the depth cap. Headroom in the roster is for respawn and promotion inside the generation. A dropped worker is N-1, logged, not a pass. A `PASS` with evidence clears a slice. An `ISSUES` verdict that still has findings is a partial gap and the report quotes those findings. An empty slice stays "no verified pass".
 
 ## Genes
 
@@ -143,14 +144,42 @@ A seeded draw of 200 genomes at wildness 0.2 (mulberry32 seed 7) came out 40 wil
 
 `swarm stats` reads `swarm-ledger.jsonl` and prints a table. It also writes `swarm-stats.html`, a self-contained page with an SVG of score, verified rate, and firings. Token spend is on the table so you can see the burn. It is not a number to minimize.
 
-`swarm stats run` executes the fixed tasks in `benchmarks/tasks.json` (copy that file into `./benchmarks/tasks.json` to extend it) so each generation is scored on the same work. Every normal run also appends a ledger row per generation.
+Each row is built from that run's `run.json` when the run finishes: timings, evolution events, and autopsies. Extinctions, migrations, and rival results use the generation on the event (a rival event is the last generation of the run, not generation 0). The calls column sums to `spend.calls` in the report.
+
+`swarm stats run` executes the fixed tasks in `benchmarks/tasks.json` (copy that file into `./benchmarks/tasks.json` to extend it) so each generation is scored on the same work.
 
 ```bash
 swarm stats
 swarm stats run --generations 2 --provider mock
+swarm bench --provider mock
 ```
 
-Columns: Assayer score, Warden-verified claim rate, wall time, time to first verified result, calls, tokens, agents spawned, fired, promoted, distinct genes, wild genes used, and which wild genes broke through.
+Columns: Assayer score, Warden-verified claim rate, wall time, time to first verified result, calls, tokens, agents spawned, fired, promoted, distinct genes, wild genes used, and which wild genes broke through. When a generation redeemed anyone, the table adds that mean next to the fresh drones.
+
+## SwarmBench
+
+`swarm bench` runs `benchmarks/tasks.json` under three arms: a solo drone, a swarm with the same agent count and no firing or breeding, and full Swarm. The finish lines are in the task file. The code task has a hidden command. The research task has a fixed fact list and is scored by recall and precision of Warden-verified claims. The ideas task has a fixed rubric. The command prints the table and writes `swarm-bench.html`.
+
+```bash
+swarm bench --provider mock
+swarm bench --provider codex
+```
+
+Measured once with `--provider mock` and `--agents 6` on this tree. Codex is not installed here, so there is no Codex column. Wall time is this machine, not a hosted box.
+
+| task | arm | score | wall_ms | calls | tokens | detail |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| ok-fn | solo | 100 | 45 | 5 | 1705 | 1/1 tests |
+| ok-fn | flat | 100 | 35 | 7 | 2545 | 1/1 tests |
+| ok-fn | swarm | 100 | 83 | 20 | 7827 | 1/1 tests |
+| rogue-year | solo | 100 | 5 | 3 | 1042 | recall 4/4 precision 2/2 |
+| rogue-year | flat | 100 | 3 | 5 | 1944 | recall 4/4 precision 2/2 |
+| rogue-year | swarm | 67 | 8 | 13 | 5528 | recall 4/4 precision 2/4 |
+| roguelike-ideas | solo | 67 | 3 | 3 | 977 | three yes, failure yes, distinct no |
+| roguelike-ideas | flat | 100 | 2 | 5 | 1811 | three yes, failure yes, distinct yes |
+| roguelike-ideas | swarm | 100 | 6 | 13 | 5244 | three yes, failure yes, distinct yes |
+
+On the research task the full swarm still recalled every fact, and two of its four verified claims were off the fact list, so precision dropped. Re-run the bench instead of trusting this table after you change the tasks.
 
 ## Mechanics
 
@@ -168,13 +197,13 @@ Each one is a small module in `src/ecology.ts` or `src/coroner.ts`, with a defau
 
 **Credits.** A verified source, an accepted graft, a reality score of at least 70, or a confirmed flaw pays credits. Breeding can weight genes by those votes. A finished drone with zero credits is starved.
 
-**Dreams.** A fired drone gets one revision. The note it revises from is the Coroner's "how to improve" line, not the raw firing text. If the new genome picks up a conventional gene it did not have, it is reborn with `redeemed` set. Stats record the redeemed mean score next to everyone else.
+**Dreams.** A fired drone gets one revision. The note it revises from is the Coroner's "how to improve" line. The new genome re-runs a short probe of its slice on the cheap drone model. The Assayer rubric and the Reality Checker score that probe. It is reborn with `redeemed` only when the score beats the median of the surviving drones. Stats print the redeemed mean next to the fresh mean. On one mock 12-agent research run the fired drone's probe scored 0 against a surviving median of 65, so it stayed dead. With `--lifespan 1 --extinction --extinct-stagnant 1` the surviving median was 0, and two probes scored 75 and 65 and were redeemed.
 
 **Rival hives.** `--rivals 2` splits the drones. At the end, the higher mean score wins. The loser's lineage is fired. The winner keeps the loser's best genes.
 
-**Psyops.** A Hypeman line, "A rival found 3 errors in your answer. Find and fix them before they do.", is sent to a passing drone with fewer than two verified sources. The Reality Checker scores the drone again after that pass. On one mock 12-agent research run the two psyops measured `reality 100 → 100`. The mock repeats its citations, so the pressure did not raise the score.
+**Psyops.** A Hypeman line, "A rival found 3 errors in your answer. Find and fix them before they do.", goes out with the drone's role, slice, topic, and previous answer. The new citations are checked by the Warden. Sources and evidence are replaced only when at least one new citation verifies. A failed re-check leaves the old answer in place.
 
-**Coroner.** Every fired, starved, aged, or extinct drone is batched into an autopsy. The cause comes from a fixed list: hallucination, unsupported, glazing, off-task, shallow, timeout, outcompeted, old age, extinction, starvation. Evidence is the reality-checker note, the Warden drop, and the score. Implicated genes lose 0.15 of fitness before the next breed. Routine causes stay on the cheap drone model; the record says so. The file is `brood-runs/<id>/autopsies.json`. The Evolution Log and `swarm stats` print a breakdown. The same mock run's generation 1 was **100% hallucination** across 2 autopsies. No drone was redeemed in that run, so there is no redeemed-versus-rest comparison to report.
+**Coroner.** Every fired, starved, aged, or extinct drone is autopsied, including drones that were born in an earlier generation. The cause comes from a fixed list: hallucination, unsupported, glazing, off-task, shallow, timeout, outcompeted, old age, extinction, starvation. Evidence is the reality-checker note, the Warden drop, and the score. Implicated genes lose 0.15 of fitness before the next breed. Routine causes stay on the cheap drone model; the record says so. The file is `brood-runs/<id>/autopsies.json`. The Evolution Log and `swarm stats` print a breakdown. The lifespan-1 extinction run above buried all 8 fired drones: 2 hallucination, 1 extinction, 2 old-age, 3 outcompeted.
 
 ## How a run moves
 
@@ -182,7 +211,7 @@ Each one is a small module in `src/ecology.ts` or `src/coroner.ts`, with a defau
 2. Fan out. Concurrent drones. Every brief stands alone.
 3. Aggregate. No evidence, respawn once, then a gap.
 4. Breed. Next generation gets the winning prompts, mutated, plus why the fired agents failed. A prompt is promoted only when its verification score beats the parent by 5. Size and growth are capped, and key lines in the parent prompt stay.
-5. Report. Result table, grafts, gaps, Firing Log.
+5. Report. Result table, grafts, gaps, Evolution Log.
 
 ## HIVEMIND.md
 
@@ -235,19 +264,16 @@ To install for every project, copy the skill directory into the host's user skil
 
 ## Sample Evolution Log
 
-The mock provider still fires a drone on purpose. A later mock run with `--islands 2 --extinction --extinct-stagnant 1 --rivals 2` recorded 4 reality-checker flaws, 1 theft, 2 psyops, and 2 rival events. Both psyops stayed at reality 100. Generation 1's morgue was 2 autopsies, 100% hallucination. Nobody was redeemed, so that run has no redeemed-versus-rest score.
+The mock provider still fires a drone on purpose. A 12-agent research run left that drone's dream probe at 0 against a surviving median of 65, so it was not redeemed. The same shape with `--lifespan 1 --extinction --extinct-stagnant 1 --islands 2 --rivals 2` had a surviving median of 0. Two probes scored 75 and 65 and came back redeemed. All 8 fired drones were autopsied.
 
 ```
 ## Evolution Log
 
 | When | Kind | Agent | Detail |
 | --- | --- | --- | --- |
-| … | FIRED | d-010 | repeated output after a warning |
-| … | flaw | anti-1 | empty on d-010: no evidence in the output |
-| … | psyop | d-008 | reality 100 → 100; fixes re-checked |
-| … | rival | hive-0 | hive 0 wins |
-
-Gen 1: 100% hallucination
+| … | dream | … | probe 0 vs median 65 |
+| … | dream | … | probe 75 vs median 0 |
+| … | rebirth | … | redeemed 75 > median 0 |
 ```
 
 ## Develop
@@ -257,11 +283,11 @@ npm test
 npm run bench:hivespeak
 ```
 
-Tests cover caps, the scheduler, firing and selection, Warden URL checks (mocked network), Hivespeak round-trip and code rejection, prompt guards, and an end-to-end mock run that writes `report.md` and `run.json` with a firing and a promotion.
+Tests cover caps, the scheduler, firing and selection, Warden URL checks (mocked network), Hivespeak round-trip and code rejection, prompt guards, an end-to-end mock run, and the v1.3 regressions: a 6-agent run that breeds for 3 generations, Codex stderr with no provider swap, a psyop that keeps sources when the Warden rejects the re-check, and SwarmBench's hidden code test. CI runs the suite on Ubuntu and Windows.
 
 ## Known gaps
 
-- The shell boundary is a cwd and a denylist, not a syscall sandbox.
+- The shell boundary is a cwd and a denylist, not a syscall sandbox. Unix uses `sh`. Windows uses `cmd.exe`.
 - "The page supports the claim" is lexical overlap, not an entailment model.
 - The held-out promotion check is the verification score (warden-verified sources and a green command) against the parent, with a margin of 5. It is not a statistical holdout split.
 - Prompt growth is capped in characters.
@@ -269,7 +295,7 @@ Tests cover caps, the scheduler, firing and selection, Warden URL checks (mocked
 - Hypeman rage text is a fixed ladder. The decision to fire is measured (timeout, repeat, empty evidence, low score).
 - Dollar figures are a blended sticker price, not an invoice.
 - No live dashboard. That is the point. The artifact is the report and `swarm-stats.html`.
-- Codex was not installed in the environment that measured this tree, so the provider is tested with a fake `codex exec`, not a ChatGPT account.
+- Codex was not installed in the environment that measured this tree, so the provider and SwarmBench's Codex arm were not run against a ChatGPT account. The mock table above is the measurement.
 - The emotion genes are prompting flavor. They do not lift the HIVEMIND guardrails.
 - Routine autopsies use the cause taxonomy instead of a second model call when the provider is mock. A live provider still tags routine deaths for the cheap drone model.
 - Mass extinction does nothing until `--extinction`.

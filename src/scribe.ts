@@ -159,9 +159,13 @@ ${droppedMd}
 
 ## Gaps
 
-A gap is not a pass.
+A gap is not a pass. An ISSUES slice with findings is marked partial.
 
 ${gaps}
+
+## Provider errors
+
+${(state.providerErrors ?? []).length ? (state.providerErrors ?? []).map((line) => `- ${line}`).join("\n") : "- none"}
 
 ## Roster
 

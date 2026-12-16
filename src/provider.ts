@@ -290,15 +290,3 @@ export function createProvider(name: Exclude<ProviderName, "mock">, env: NodeJS.
   return { id: "anthropic", complete: (req) => anthropicComplete(key, req, fetchImpl) };
 }
 
-export const MODEL_FALLBACKS = [
-  "gpt-4o-mini",
-  "llama-3.3-70b-versatile",
-  "gemini-2.0-flash",
-  "claude-3-5-haiku-latest",
-];
-
-export function nextModel(current: string, caste: "drone" | "strong"): string {
-  const pool = caste === "drone" ? MODEL_FALLBACKS : [...MODEL_FALLBACKS].reverse();
-  const idx = pool.indexOf(current);
-  return pool[(idx + 1) % pool.length] ?? current;
-}

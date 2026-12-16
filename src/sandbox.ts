@@ -36,6 +36,31 @@ export interface ExecResult {
   stderr: string;
 }
 
+/** sh on Unix. cmd.exe on Windows. Never assumes `sh` exists. */
+export function sandboxCommand(command: string, platform: NodeJS.Platform = process.platform): { command: string; args: string[] } {
+  if (platform === "win32") {
+    return { command: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c", command] };
+  }
+  return { command: "sh", args: ["-c", command] };
+}
+
+function childEnv(cwd: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    PATH: process.env.PATH ?? "",
+    HOME: cwd,
+    TMPDIR: cwd,
+    TEMP: cwd,
+    TMP: cwd,
+    LANG: process.env.LANG ?? "C.UTF-8",
+  };
+  if (process.platform === "win32") {
+    for (const key of ["SystemRoot", "WINDIR", "ComSpec", "COMSPEC", "PATHEXT"]) {
+      if (process.env[key]) env[key] = process.env[key];
+    }
+  }
+  return env;
+}
+
 /**
  * cwd + stripped env. Not a container.
  * shortcut: the denylist is a regex. Use Docker if the prompts are hostile.
@@ -45,15 +70,11 @@ export function execInSandbox(root: string, command: string, timeoutMs = 15_000)
     return Promise.resolve({ code: 126, stdout: "", stderr: "command refused by swarm guardrail" });
   }
   const cwd = path.resolve(root);
+  const shell = sandboxCommand(command);
   return new Promise((resolve) => {
-    const child = spawn("sh", ["-c", command], {
+    const child = spawn(shell.command, shell.args, {
       cwd,
-      env: {
-        PATH: process.env.PATH ?? "/usr/bin:/bin",
-        HOME: cwd,
-        TMPDIR: cwd,
-        LANG: "C.UTF-8",
-      },
+      env: childEnv(cwd),
       timeout: timeoutMs,
     });
     let stdout = "";

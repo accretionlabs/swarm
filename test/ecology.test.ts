@@ -3,7 +3,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { autopsyOf, causeBreakdown, penalizeGenes } from "../src/coroner.js";
+import { autopsyOf, causeBreakdown, deathsOf, penalizeGenes } from "../src/coroner.js";
 import {
   ageOut,
   applyFlaws,
@@ -16,9 +16,12 @@ import {
   shouldExtinct,
   starve,
   stealGenes,
+  beatsMedian,
+  median,
 } from "../src/ecology.js";
 import { loadPool } from "../src/genes.js";
 import { runSwarm } from "../src/engine.js";
+import { readLedger } from "../src/stats.js";
 import type { AgentNode } from "../src/types.js";
 
 function drone(partial: Partial<AgentNode> & Pick<AgentNode, "id">): AgentNode {
@@ -103,6 +106,19 @@ test("islands migrate, champions leave remains, and a neighbor can be robbed", (
   assert.equal(high.island, 1);
 });
 
+test("deathsOf includes aged and extinct drones from earlier generations", () => {
+  const aged = drone({ id: "old", generation: 1, status: "fired", firedReason: "aged out" });
+  const wiped = drone({ id: "wiped", generation: 1, status: "fired", firedReason: "extinction" });
+  const live = drone({ id: "ok", generation: 2, status: "pass" });
+  assert.deepEqual(deathsOf([aged, wiped, live]).map((agent) => agent.id).sort(), ["old", "wiped"]);
+});
+
+test("redemption requires beating the surviving median", () => {
+  assert.equal(median([40, 80, 90]), 80);
+  assert.equal(beatsMedian(81, [40, 80, 90]), true);
+  assert.equal(beatsMedian(80, [40, 80, 90]), false);
+});
+
 test("zero credits starve, and a coroner names the cause that dreams from", () => {
   const broke = drone({ id: "broke", credits: 0, status: "pass", evidence: ["a note with enough words"] });
   const starved = starve([broke], 1, "t");
@@ -147,7 +163,22 @@ test("a mock run records reality checks, autopsies, and the evolution log", asyn
   const morgue = JSON.parse(await readFile(path.join(state.runDir, "autopsies.json"), "utf8")) as { autopsies: { cause: string; improve: string }[] };
   assert.ok(morgue.autopsies.length >= 1);
   assert.ok(morgue.autopsies.every((a) => a.improve.length > 0));
-  const raw = JSON.parse(await readFile(path.join(state.runDir, "run.json"), "utf8")) as { evolution: unknown[]; autopsies: unknown[] };
+  const raw = JSON.parse(await readFile(path.join(state.runDir, "run.json"), "utf8")) as { evolution: { kind: string; generation: number }[]; autopsies: { agentId: string }[]; spend: { calls: number } };
   assert.ok(raw.evolution.length >= 1);
   assert.ok(raw.autopsies.length >= 1);
+  const fired = state.agents.filter((agent) => agent.caste === "drone" && (agent.status === "fired" || agent.firedReason));
+  const buried = new Set(raw.autopsies.map((autopsy) => autopsy.agentId));
+  for (const agent of fired) assert.ok(buried.has(agent.id), agent.id);
+  assert.ok(raw.evolution.filter((event) => event.kind === "rival").every((event) => event.generation !== 0));
+  const rows = readLedger(path.join(workdir, "swarm-ledger.jsonl"));
+  assert.equal(rows.reduce((n, row) => n + (row.ecology?.extinctions ?? 0), 0), raw.evolution.filter((event) => event.kind === "extinction").length);
+  assert.equal(rows.reduce((n, row) => n + (row.ecology?.migrations ?? 0), 0), raw.evolution.filter((event) => event.kind === "migration").length);
+  assert.equal(rows.reduce((n, row) => n + row.usage.calls, 0), state.spend.calls);
+  const dreams = (state.evolution ?? []).filter((event) => event.kind === "dream");
+  for (const event of dreams) {
+    const probe = Number(/probe (\d+)/.exec(event.detail)?.[1]);
+    const bar = Number(/median (\d+(?:\.\d+)?)/.exec(event.detail)?.[1]);
+    const reborn = (state.evolution ?? []).some((row) => row.kind === "rebirth" && row.agentId === `${event.agentId}-redeemed`);
+    assert.equal(reborn, probe > bar);
+  }
 });

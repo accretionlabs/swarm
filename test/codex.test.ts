@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import path from "node:path";
 import { test } from "node:test";
-import { codexDoctor, createCodexProvider, createLimiter, isRateLimit, parseCodexOutput } from "../src/codex.js";
+import { CODEX_ARGS, codexDoctor, createCodexProvider, createLimiter, findCodexBin, isRateLimit, parseCodexOutput } from "../src/codex.js";
 import { doctor } from "../src/config.js";
 
 test("codex parses stdout and backs off on a rate limit", async () => {
@@ -36,6 +37,37 @@ test("codex concurrency never exceeds the cap", async () => {
     ),
   );
   assert.ok(max <= 2, `max active ${max}`);
+});
+
+test("codex skips the git repo check and surfaces stderr", async () => {
+  assert.ok(CODEX_ARGS.includes("--skip-git-repo-check"));
+  const llm = createCodexProvider({
+    runner: async () => ({ code: 1, stdout: "", stderr: "Not inside a trusted directory and --skip-git-repo-check was not specified" }),
+  });
+  await assert.rejects(
+    llm.complete({ model: "codex", system: "sys", user: "user" }),
+    /trusted directory/,
+  );
+});
+
+test("doctor finds codex on PATH and in the Windows desktop bundle", () => {
+  const bin = findCodexBin({
+    env: { PATH: "/opt/bin" },
+    platform: "linux",
+    exists: (file) => file === "/opt/bin/codex",
+  });
+  assert.equal(bin, "/opt/bin/codex");
+  const local = path.join("/tmp", "localapp");
+  const root = path.join(local, "OpenAI", "Codex", "bin");
+  const exe = path.join(root, "0.177.1", "codex.exe");
+  const bundled = findCodexBin({
+    env: { PATH: "", LOCALAPPDATA: local },
+    platform: "win32",
+    exists: (file) => file === root || file === exe,
+    list: (dir) => (dir === root ? ["0.177.1"] : []),
+  });
+  assert.equal(bundled, exe);
+  assert.equal(findCodexBin({ env: { PATH: "" }, platform: "linux", exists: () => false }), null);
 });
 
 test("doctor reports codex without echoing a secret", () => {

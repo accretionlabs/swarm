@@ -9,7 +9,7 @@
       "name": "swarm",
       "source": "./",
       "description": "We are the swarm. Recursive agent swarm with a gene pool.",
-      "version": "1.2.0"
+      "version": "1.3.0"
     }
   ]
 }

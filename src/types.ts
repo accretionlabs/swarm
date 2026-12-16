@@ -140,6 +140,24 @@ export interface RunEvent {
   message: string;
 }
 
+/** Per-generation measurements stored on the run so the ledger can be rebuilt. */
+export interface GenTiming {
+  generation: number;
+  startMs: number;
+  endMs: number;
+  calls: number;
+  tokens: number;
+  assayerScore: number;
+  verifiedClaimRate: number;
+  timeToFirstVerifiedMs: number | null;
+  agentsSpawned: number;
+  fired: number;
+  promoted: number;
+  uniqueGenes: number;
+  wildGenesUsed: number;
+  wildBreakthroughs: string[];
+}
+
 export type EvoKind =
   | "fire"
   | "death"
@@ -151,7 +169,8 @@ export type EvoKind =
   | "flaw"
   | "psyop"
   | "rival"
-  | "scavenge";
+  | "scavenge"
+  | "dream";
 
 export interface EvoEvent {
   at: string;
@@ -232,6 +251,9 @@ export interface RunState {
   runDir: string;
   taskId?: string;
   firstVerifiedAt?: string;
+  /** Provider failures, including stderr. Never a silent model swap. */
+  providerErrors?: string[];
+  timings?: GenTiming[];
 }
 
 export interface PlannedNode {

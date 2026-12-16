@@ -31,7 +31,7 @@ Usage:
 
 Flags:
   --dry-run         Print the roster, tree, and estimated calls. No keys, no models.
-  --agents N        Total agent cap. A leading number does the same thing: swarm 30 <topic>
+  --agents N        Live agents per generation. A leading number does the same thing: swarm 30 <topic>
   --depth N         How deep a drone may be promoted. Default 3.
   --generations N   Breed winning prompts into the next generation. Default 2.
   --mode MODE       research | refs | code | ideas | auto
@@ -60,6 +60,7 @@ Flags:
   swarm hivespeak bench
   swarm stats
   swarm stats run [--generations N] [--provider mock]
+  swarm bench [--provider mock|codex]
   swarm genes export [gene-pack.json]
   swarm genes import <gene-pack.json>
 
@@ -171,6 +172,7 @@ export function parseArgv(argv: string[]): Args | { error: string } {
 export async function main(argv: string[]): Promise<number> {
   if (argv[0] === "hivespeak") return hivespeakMain(argv.slice(1));
   if (argv[0] === "stats") return statsMain(argv.slice(1));
+  if (argv[0] === "bench") return benchMain(argv.slice(1));
   if (argv[0] === "genes") return genesMain(argv.slice(1));
   const parsed = parseArgv(argv);
   if ("error" in parsed) {
@@ -222,6 +224,21 @@ export async function main(argv: string[]): Promise<number> {
   };
   const result = await runSwarm(options);
   return result.exitCode;
+}
+
+async function benchMain(argv: string[]): Promise<number> {
+  const { renderBenchTable, runBench, writeBench } = await import("./bench.js");
+  let provider = "mock";
+  let agents = 6;
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === "--provider") provider = argv[++i] || "mock";
+    else if (argv[i] === "--agents") agents = Number(argv[++i]) || 6;
+  }
+  const cwd = process.cwd();
+  const rows = await runBench({ provider, cwd, workdir: cwd, agents, log: () => {} });
+  console.log(renderBenchTable(rows));
+  console.log(`\nchart: ${writeBench(cwd, rows)}`);
+  return 0;
 }
 
 async function statsMain(argv: string[]): Promise<number> {

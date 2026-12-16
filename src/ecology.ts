@@ -250,20 +250,27 @@ export function scavenge(geneIds: string[], remains: { geneId: string; fitness: 
   return bag[0]!.geneId;
 }
 
-export function dream(agent: AgentNode, pool: GenePool, at: string, improve = ""): { events: EvoEvent[]; geneIds?: string[] } {
-  if (agent.redeemed || agent.caste !== "drone" || agent.status !== "fired") return { events: [] };
-  const had = new Set(agent.geneIds ?? []);
+export function median(nums: number[]): number {
+  if (nums.length === 0) return 0;
+  const sorted = [...nums].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? (sorted[mid - 1]! + sorted[mid]!) / 2 : sorted[mid]!;
+}
+
+/** Reborn only when the probe strictly beats the surviving drones. */
+export function beatsMedian(score: number, survivorScores: number[]): boolean {
+  return score > median(survivorScores);
+}
+
+/** A revised genome. Redemption is decided later, after the probe is scored. */
+export function dream(agent: AgentNode, pool: GenePool, improve = ""): { geneIds?: string[]; prompt?: string } {
+  if (agent.redeemed || agent.caste !== "drone" || agent.status !== "fired") return {};
   const fresh = drawGenome(pool, 0.05, () => 0.1);
-  const conventional = pool.genes.filter((g) => g.pool === "conventional" && !had.has(g.id));
-  if (conventional.length === 0) return { events: [] };
-  const added = conventional[0]!.id;
-  const geneIds = [...fresh.geneIds.filter((id) => pool.genes.some((g) => g.id === id)), added];
-  const beats = geneIds.some((id) => !had.has(id) && pool.genes.find((g) => g.id === id)?.pool === "conventional");
-  if (!beats) return { events: [] };
-  return {
-    geneIds,
-    events: [evo({ at, generation: agent.generation, island: agent.island ?? 0, kind: "rebirth", agentId: agent.id, detail: `redeemed with ${added}. ${improve}`.trim() })],
-  };
+  const geneIds = fresh.geneIds.filter((id) => pool.genes.some((g) => g.id === id));
+  if (geneIds.length === 0) return {};
+  const lines = geneIds.map((id) => pool.genes.find((g) => g.id === id)?.text ?? "").filter(Boolean);
+  const prompt = [agent.prompt, improve, ...lines].filter(Boolean).join("\n");
+  return { geneIds, prompt };
 }
 
 export function migrate(agents: AgentNode[], generation: number, islands: number, topology: "ring" | "random", at: string, rng: () => number): EvoEvent[] {
@@ -283,7 +290,8 @@ export function migrate(agents: AgentNode[], generation: number, islands: number
   });
 }
 
-export function judgeRivals(agents: AgentNode[], at: string): { winner: number; events: EvoEvent[] } {
+export function judgeRivals(agents: AgentNode[], at: string, generation?: number): { winner: number; events: EvoEvent[] } {
+  const gen = generation && generation > 0 ? generation : Math.max(1, ...agents.map((a) => a.generation || 0));
   const hives = new Map<number, AgentNode[]>();
   for (const agent of agents) {
     if (agent.caste !== "drone") continue;
@@ -301,7 +309,7 @@ export function judgeRivals(agents: AgentNode[], at: string): { winner: number; 
       winner = hive;
     }
   }
-  const events: EvoEvent[] = [evo({ at, generation: 0, island: winner, kind: "rival", agentId: `hive-${winner}`, detail: `hive ${winner} wins` })];
+  const events: EvoEvent[] = [evo({ at, generation: gen, island: winner, kind: "rival", agentId: `hive-${winner}`, detail: `hive ${winner} wins` })];
   const absorbed: string[] = [];
   for (const [hive, list] of hives) {
     if (hive === winner) continue;
@@ -316,7 +324,7 @@ export function judgeRivals(agents: AgentNode[], at: string): { winner: number; 
         agent.firedReason = "losing hive";
       }
     }
-    events.push(evo({ at, generation: 0, island: hive, kind: "rival", agentId: `hive-${hive}`, detail: `lineage fired; absorbed ${absorbed.join(",") || "nothing"}` }));
+    events.push(evo({ at, generation: gen, island: hive, kind: "rival", agentId: `hive-${hive}`, detail: `lineage fired; absorbed ${absorbed.join(",") || "nothing"}` }));
   }
   const champs = agents.filter((a) => (a.hive ?? 0) === winner && a.caste === "drone");
   for (const id of absorbed) {

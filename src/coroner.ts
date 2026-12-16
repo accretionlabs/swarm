@@ -81,8 +81,9 @@ export function improveFor(autopsies: Autopsy[], agentId: string): string {
   return autopsies.find((a) => a.agentId === agentId)?.improve ?? "";
 }
 
-export function deathsOf(agents: AgentNode[], generation: number): AgentNode[] {
-  return agents.filter((a) => a.generation === generation && a.caste === "drone" && (a.status === "fired" || a.firedReason));
+/** Every dead drone, including ones born in an earlier generation. */
+export function deathsOf(agents: AgentNode[]): AgentNode[] {
+  return agents.filter((a) => a.caste === "drone" && (a.status === "fired" || Boolean(a.firedReason)));
 }
 
 export function noteFromEvents(events: EvoEvent[], agentId: string): string[] {
