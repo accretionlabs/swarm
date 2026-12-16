@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "generation": 1,
+  "encoding": "cl100k_base",
+  "codes": [
+    { "code": "FML", "phrase": "SOURCES YOU MAY CITE (only these, or a URL you fetched yourself):" },
+    { "code": "HCI", "phrase": "NUDGE: You are stalling or thin. Drop the preamble. Change strategy. Return PASS, ISSUES, or BLOCKED with evidence only. No essays." },
+    { "code": "HSV", "phrase": "RAGE: THIS OUTPUT IS USELESS. It repeated itself or brought no evidence. Take an alternate source or an alternate decomposition. Distill, or you are FIRED." },
+    { "code": "IBC", "phrase": "FIRE: You are done. The brood is replacing you. Do not repeat the last answer." },
+    { "code": "ICC", "phrase": "Do not ask questions. If blocked, pick the mode anyway." },
+    { "code": "IEL", "phrase": "Previous output was rejected. Do not repeat it." },
+    { "code": "JNI", "phrase": "Return JSON only. Finish shape: {\"verdict\":\"PASS\"|\"ISSUES\"|\"BLOCKED\",\"summary\":\"...\",\"evidence\":[\"...\"],\"sources\":[{\"url\":\"...\",\"claim\":\"...\"}]}" },
+    { "code": "NSE", "phrase": "Code mode may return a tool call before the finish verdict." },
+    { "code": "NST", "phrase": "NO SEARCH RESULTS. Do not invent URLs." }
+  ]
+}

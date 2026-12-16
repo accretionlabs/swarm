@@ -1,0 +1,53 @@
+{
+  "name": "@accretionlabs/swarm",
+  "version": "0.1.0",
+  "description": "We are the swarm. A recursive agent-swarm orchestrator that fires the useless and breeds the winners.",
+  "type": "module",
+  "bin": {
+    "swarm": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "skills",
+    ".claude",
+    ".cursor",
+    ".opencode",
+    "README.md",
+    "LICENSE",
+    "swarm.config.example.json",
+    "HIVEMIND.md",
+    "hivespeak.json"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "prepare": "tsc -p tsconfig.json",
+    "test": "node --import tsx --test test/*.test.ts",
+    "bench:hivespeak": "node --import tsx scripts/hivespeak-bench.ts",
+    "swarm": "node dist/cli.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "author": "Gil Lejarde Jr. (Accretion Labs)",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/accretionlabs/swarm.git"
+  },
+  "keywords": [
+    "swarm",
+    "agents",
+    "orchestrator",
+    "cli"
+  ],
+  "devDependencies": {
+    "@types/node": "^22.10.5",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.2"
+  },
+  "dependencies": {
+    "js-tiktoken": "^1.0.21"
+  }
+}
