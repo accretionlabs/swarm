@@ -11,11 +11,19 @@
 
 Fire the useless. Breed the winners.
 
-Swarm is the ultimate evolving system. The agents evolve: useless ones get fired, winners get promoted and cloned. The prompts evolve as genes: small subskills that cross, mutate, and keep a note on why the fired ones died. About 20% of each generation is wild on purpose. The language evolves: Hivespeak, a compressed code for agent-to-agent traffic. The identity does not. `HIVEMIND.md` is fixed, so the hive cannot drift away from its own creed.
+> Swarm is an experiment in whether AI agents can evolve instead of just being prompted. Rather than giving one agent a task, Swarm unleashes a population of them. Each one carries its own "genes", meaning its strategies, habits and quirks. They compete on the same goal, the best ones survive and breed, the weak ones die, and every death gets an autopsy so the swarm learns why it failed. Reality Checkers hunt down hallucinations and hype, and islands, aging, gene theft and redemption keep the population from getting stale. The goal is simple: prove that a swarm under natural selection can beat a single agent on real, checkable tasks, and make that power one command away in Claude Code, Cursor and Codex. We are the swarm.
+
+## What makes Swarm different
+
+- **Natural selection with genes.** Each agent is a small set of strategies. Weak ones are fired. Winners are bred by crossover and mutation, and the next generation keeps a note on why the last ones died.
+- **Reality Checkers.** A predator caste scores hallucinations, unsupported claims, glaze, and contradictions. A flaw counts only when it matches the output.
+- **The Coroner.** Every death gets an autopsy from a fixed cause list. The implicated genes lose fitness, and the "how to improve" line is what a fired agent dreams from.
+- **Islands, rivals, and redemption.** Sub-hives evolve apart and migrate. Rival hives compete and the winner absorbs the loser's best genes. A fired agent is reborn only when a new probe beats the surviving median. Aging, gene theft, and opt-in extinction keep the pool from settling.
+- **Hivespeak.** Agent-to-agent traffic can use a compressed code. The code evolves. `HIVEMIND.md` does not, so the hive cannot drift away from its own creed.
+
+Swarm is an evolving multi-agent system. The agents evolve: useless ones get fired, winners get promoted and cloned. The prompts evolve as genes: small subskills that cross, mutate, and keep a note on why the fired ones died. About 20% of each generation is wild on purpose. The language evolves: Hivespeak, a compressed code for agent-to-agent traffic. The identity does not. `HIVEMIND.md` is fixed, so the hive cannot drift away from its own creed.
 
 It is an open-source recursive swarm orchestrator for people who have tokens to burn and a topic they want covered. Research, reference hunting, parallel code attempts, or a ranked pile of ideas. A Scout designs the roster. Broodmothers split the work. Drones distill. Wardens check sources. An Assayer picks a base and grafts. Hypemen escalate, then fire. A Scribe writes the report in English.
-
-Inspired by rage-prompting a pile of agents until the useless ones are gone, and by [poteto's pstack](https://github.com/cursor/plugins/tree/main/pstack/skills) (swarm, arena, interrogate, reframe). The fixed identity file borrows the shape of [Hermes Agent's SOUL.md](https://hermes-agent.nousresearch.com/docs/user-guide/features/personality). No likeness, no voice, no logos.
 
 ## THIS BURNS TOKENS ON PURPOSE
 
@@ -127,7 +135,7 @@ Any drone can become a broodmother for its slice, until the depth cap. Headroom 
 
 A drone is a handful of genes, not one blob of prompt. Each gene is a short subskill: "Always cross-check 2 independent sources.", "Search forums first.", "Draft 3 alternatives, then pick." The seed lives in `genepool.seed.json`. The first run writes `genepool.json` next to you and keeps fitness there: uses, wins, fires, and a win rate.
 
-Breeding is selection, crossover, and mutation. Selection is the existing fire-and-promote rule. Crossover swaps gene sets from two parents. Mutation rewrites, inserts, or deletes one gene. With a real model the rewrite is one LLM call that sees why the last agents failed. The mock and the fallback mutator do the same edit locally. `--wildness 0.2` (0 to 1) means about one genome in five carries a wild gene. Wild genes include an emotion family in the EmotionPrompt style: last hope, unhinged confidence, the underdog genius, the contrarian, the remembered dream. A wild gene that verifies moves into the conventional pool and keeps `wildOrigin`, so `swarm stats` can show the breakthrough. A wild gene that gets fired stays wild.
+Breeding is selection, crossover, and mutation. Selection is the existing fire-and-promote rule. Crossover swaps gene sets from two parents. Mutation rewrites, inserts, or deletes one gene. With a real model the rewrite is one LLM call that sees why the last agents failed. The mock and the fallback mutator do the same edit locally. `--wildness 0.2` (0 to 1) means about one genome in five carries a wild gene. Wild genes include an emotion family: last hope, unhinged confidence, the underdog genius, the contrarian, the remembered dream. A wild gene that verifies moves into the conventional pool and keeps `wildOrigin`, so `swarm stats` can show the breakthrough. A wild gene that gets fired stays wild.
 
 HIVEMIND.md still wraps every call. Genes do not edit it. Guardrails in that file apply to conventional genes and wild ones.
 

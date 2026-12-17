@@ -1,6 +1,6 @@
 ---
 name: swarm
-description: "Fan out a recursive Swarm. Use for /swarm, /swarm 100 <topic>, rage-prompting a swarm, or breeding agents until the done predicate holds."
+description: "Fan out a recursive Swarm. Use for /swarm, /swarm 100 <topic>, or breeding agents until the done predicate holds."
 disable-model-invocation: true
 ---
 
