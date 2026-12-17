@@ -1,6 +1,6 @@
 {
   "name": "@accretionlabs/swarm",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "We are the swarm. A recursive agent-swarm orchestrator that fires the useless and breeds the winners.",
   "type": "module",
   "bin": {

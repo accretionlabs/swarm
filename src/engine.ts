@@ -7,6 +7,8 @@ import { beatsParent, breed, canCarry, guardPrompt, heldOutScore, seedStrategies
 import { assembleSystem, decode, encode, evolve, loadCodebook, loadHivemind, phraseOf, writeCodebook, type Codebook } from "./hivespeak.js";
 import { frameFor, inferMode, sanitizeMode, sanitizeSlices, SLICE_BANK } from "./frame.js";
 import { assessAgent, hashText, RAGE_PROMPTS } from "./hypemen.js";
+import { emptyBoard, cachingFetch, type HiveBoard } from "./board.js";
+import { championLines, championSkill, fuseGenes } from "./champion.js";
 import { autopsyBatch, causeBreakdown, deathsOf, improveFor, noteFromEvents, penalizeGenes } from "./coroner.js";
 import { createCodexProvider } from "./codex.js";
 import {
@@ -31,6 +33,8 @@ import {
   type EcologyConfig,
 } from "./ecology.js";
 import { breedGenes, clamp01, geneById, loadPool, mulberry32, savePool, settlePool, stampStrategies, type GenePool } from "./genes.js";
+import { decompose, mergeSpec, renderSpec, tearGoal } from "./interrogator.js";
+import { bloatPenalty, growHitList, slopReason } from "./predator.js";
 import { createMockFetch, createMockLlm, mockSearch } from "./mock.js";
 import { createProvider, detectProvider, resolveModels, type LLM, type ModelMap, type ProviderName } from "./provider.js";
 import { formatDryRun, planRoster } from "./roster.js";
@@ -64,6 +68,12 @@ export interface RunOptions extends CapInput {
   extinctChance?: number;
   extinctStagnant?: number;
   lifespan?: number;
+  /** Print the interrogator's questions. The run still assumes and continues. */
+  interrogate?: boolean;
+  cheapModel?: string;
+  strongModel?: string;
+  /** Default on. `--no-fuse` skips the champion skill. */
+  fuse?: boolean;
   /** False skips firing, promotion, and the next generation. */
   evolve?: boolean;
   /** One drone. No firing, no breeding. */
@@ -100,6 +110,9 @@ interface Ctx {
   taskId: string;
   ecology: EcologyConfig;
   evolve: boolean;
+  tiers: { cheap: string; strong: string };
+  fuse: boolean;
+  board: HiveBoard;
 }
 
 interface Payload {
@@ -158,21 +171,29 @@ function blank(partial: Pick<AgentNode, "id" | "caste" | "parentId" | "depth" | 
   };
 }
 
-function modelFor(caste: AgentNode["caste"], models: ModelMap, online: boolean): string {
+function modelFor(
+  caste: AgentNode["caste"],
+  models: ModelMap,
+  online: boolean,
+  tiers?: { cheap: string; strong: string },
+  agentTier?: "cheap" | "strong",
+): string {
+  const cheap = tiers?.cheap ?? models.drone;
+  const strong = tiers?.strong ?? models.scout;
+  if (caste === "interrogator" || caste === "broodmother" || caste === "assayer") return strong;
   if (caste === "drone") {
-    if (online && !models.drone.endsWith(":online")) return `${models.drone}:online`;
-    return models.drone;
+    const picked = agentTier === "strong" ? strong : cheap;
+    if (online && agentTier !== "strong" && !picked.endsWith(":online")) return `${picked}:online`;
+    return picked;
   }
-  if (caste === "anti-agent") return models.warden;
-  if (caste === "coroner") return models.drone;
+  if (caste === "anti-agent" || caste === "coroner") return cheap;
   if (caste === "warden") return models.warden;
-  if (caste === "assayer") return models.assayer;
   if (caste === "scout") return models.scout;
   if (caste === "scribe") return models.scribe;
   return "local";
 }
 
-function materialize(nodes: PlannedNode[], models: ModelMap, generation: number): AgentNode[] {
+function materialize(nodes: PlannedNode[], models: ModelMap, generation: number, tiers?: { cheap: string; strong: string }): AgentNode[] {
   return nodes.map((node) =>
     blank({
       id: node.id,
@@ -181,7 +202,7 @@ function materialize(nodes: PlannedNode[], models: ModelMap, generation: number)
       depth: node.depth,
       generation,
       slice: node.slice,
-      model: modelFor(node.caste, models, false),
+      model: modelFor(node.caste, models, false, tiers, node.caste === "drone" ? "cheap" : undefined),
     }),
   );
 }
@@ -211,8 +232,8 @@ function killed(state: RunState, now: number): string | null {
 async function complete(state: RunState, ctx: Ctx, agent: AgentNode, user: string, maxTokens: number): Promise<string> {
   const block = killed(state, ctx.now());
   if (block) throw new CapStop(block);
-  if (agent.caste === "drone" && ctx.online && !agent.model.includes(":online")) {
-    agent.model = `${ctx.models.drone}:online`;
+  if (agent.caste === "drone" && ctx.online && agent.tier !== "strong" && !agent.model.includes(":online")) {
+    agent.model = `${agent.model}:online`;
   }
   const model = agent.model === "local" ? ctx.models.drone : agent.model;
   agent.model = model;
@@ -334,6 +355,9 @@ function brief(state: RunState, agent: AgentNode, hits: SearchHit[], searchError
     `GEN: ${agent.generation}`,
     `SEL: ${state.selection}`,
     `DONE: ${state.donePredicate}`,
+    state.components?.find((part) => part.name === agent.slice)?.finishLine
+      ? `FINISH: ${state.components.find((part) => part.name === agent.slice)!.finishLine}`
+      : "",
     agent.prompt,
     hits.length ? `${cite}\n${hits.map((h) => `- ${h.url} — ${h.title ?? ""} ${h.snippet ?? ""}`).join("\n")}` : `${none} ${searchError ?? ""}`.trim(),
     extra,
@@ -351,17 +375,35 @@ async function executeDrone(state: RunState, ctx: Ctx, agent: AgentNode): Promis
   let hits: SearchHit[] = [];
   let searchError: string | undefined;
   if (state.mode === "research" || state.mode === "refs") {
-    const outcome = await ctx.search(`${state.topic} ${agent.slice}`);
-    hits = outcome.hits;
-    searchError = outcome.error;
-    if (outcome.error && ctx.llm.id === "openrouter") ctx.online = true;
-    if (outcome.error) emit(state, ctx, `${agent.id} search: ${outcome.error}`);
+    const key = `${state.topic} ${agent.slice}`.trim().toLowerCase();
+    const cached = ctx.board.searches[key];
+    if (cached) {
+      const parsed = JSON.parse(cached) as { hits: SearchHit[]; error?: string };
+      hits = parsed.hits;
+      searchError = parsed.error;
+      ctx.board.hits += 1;
+      state.cacheHits = ctx.board.hits;
+    } else {
+      const outcome = await ctx.search(`${state.topic} ${agent.slice}`);
+      hits = outcome.hits;
+      searchError = outcome.error;
+      ctx.board.searches[key] = JSON.stringify({ hits, error: searchError });
+      if (outcome.error && ctx.llm.id === "openrouter") ctx.online = true;
+      if (outcome.error) emit(state, ctx, `${agent.id} search: ${outcome.error}`);
+    }
   }
 
   let extra = agent.rageTier > 0 ? RAGE_PROMPTS[Math.min(3, agent.rageTier) as 1 | 2 | 3] : "";
   let fired = false;
 
   for (let round = 0; round < 4; round++) {
+    if (round >= 2 && agent.verdict && (agent.score ?? 0) < 60 && agent.evidence.length === 0) {
+      fired = true;
+      agent.firedReason = "predator early-kill";
+      state.earlyKills = (state.earlyKills ?? 0) + 1;
+      emit(state, ctx, `EARLY ${agent.id}: midpoint, below the quality bar`);
+      break;
+    }
     let text = "";
     try {
       text = await complete(state, ctx, agent, brief(state, agent, hits, searchError, extra, ctx.lexicon), 700);
@@ -394,7 +436,15 @@ async function executeDrone(state: RunState, ctx: Ctx, agent: AgentNode): Promis
     const claimed = asStringArray(payload.evidence);
     await applySources(state, agent, readSources(payload.sources), ctx);
     finalizeEvidence(state, agent, claimed);
-    agent.score = scoreAgent(agent, state.mode);
+    agent.score = Math.max(0, scoreAgent(agent, state.mode) - bloatPenalty(agent.output, state.topic.length));
+    const slop = slopReason(agent, state.hitList ?? [], state.topic.length);
+    if (slop && ctx.evolve) {
+      fired = true;
+      agent.firedReason = slop;
+      state.earlyKills = (state.earlyKills ?? 0) + 1;
+      emit(state, ctx, `PREDATOR ${agent.id}: ${slop}`);
+      break;
+    }
     agent.previousHash = agent.outputHash;
     agent.outputHash = hashText(`${agent.output}|${agent.evidence.join("|")}`);
 
@@ -449,7 +499,18 @@ async function executeDrone(state: RunState, ctx: Ctx, agent: AgentNode): Promis
   if (fired) {
     agent.status = "fired";
     agent.finishedAt = iso(ctx.now());
-    maybeRespawn(state, ctx, agent);
+    if ((agent.firedReason ?? "").startsWith("predator")) {
+      state.firings.push({
+        at: iso(ctx.now()),
+        agentId: agent.id,
+        slice: agent.slice,
+        tier: 3,
+        action: "FIRED",
+        reason: agent.firedReason ?? "predator",
+      });
+    } else {
+      maybeRespawn(state, ctx, agent);
+    }
   } else {
     agent.status = (agent.verdict === "PASS" ? "pass" : agent.verdict === "BLOCKED" ? "blocked" : "issues") as AgentStatus;
     agent.finishedAt = iso(ctx.now());
@@ -488,7 +549,7 @@ function maybeRespawn(state: RunState, ctx: Ctx, agent: AgentNode): void {
     depth: agent.depth,
     generation: agent.generation,
     slice: agent.slice,
-    model: modelFor("drone", ctx.models, ctx.online),
+    model: modelFor("drone", ctx.models, ctx.online, ctx.tiers, "cheap"),
     prompt: `${agent.prompt}\n${RAGE_PROMPTS[3]}`,
   });
   child.respawns = 1;
@@ -509,6 +570,14 @@ function maybeRespawn(state: RunState, ctx: Ctx, agent: AgentNode): void {
 
 async function executeBroodmother(state: RunState, ctx: Ctx, agent: AgentNode): Promise<void> {
   const kids = state.agents.filter((a) => a.parentId === agent.id && a.generation === agent.generation && a.id !== agent.id);
+  if (state.goal && kids.length > 0) {
+    const parts = decompose(state.goal, kids.map((kid) => kid.slice));
+    state.components = [...(state.components ?? []).filter((part) => !parts.some((next) => next.name === part.name)), ...parts];
+    for (const kid of kids) {
+      const part = parts.find((row) => row.name === kid.slice);
+      if (part && !kid.prompt.includes("FINISH:")) kid.prompt = `${kid.prompt}\nFINISH: ${part.finishLine}`;
+    }
+  }
   const lines = kids.map((kid) => `${kid.id} ${kid.slice} ${kid.verdict ?? kid.status}: ${(kid.evidence[0] ?? kid.output ?? "").slice(0, 180)}`);
   agent.output = distill(lines.join("\n") || "no children", 1500);
   agent.evidence = kids.flatMap((kid) => kid.evidence).slice(0, 8);
@@ -537,7 +606,7 @@ async function executeBroodmother(state: RunState, ctx: Ctx, agent: AgentNode): 
         depth: agent.depth + 1,
         generation: agent.generation,
         slice: `${agent.slice}-alt`,
-        model: modelFor("drone", ctx.models, ctx.online),
+        model: modelFor("drone", ctx.models, ctx.online, ctx.tiers, "cheap"),
         prompt: `${agent.prompt}\nREPLAN from the parent. Alternate source and a narrower cut. Do not repeat the failed children.`,
       });
       state.agents.push(alt);
@@ -611,7 +680,7 @@ async function tryPromote(state: RunState, ctx: Ctx, generation: number): Promis
       depth: winner.depth + 1,
       generation,
       slice: `${winner.slice}-bred`,
-      model: modelFor("drone", ctx.models, ctx.online),
+      model: modelFor("drone", ctx.models, ctx.online, ctx.tiers, "cheap"),
       prompt: guardPrompt(
         winner.prompt,
         `Bred from ${winner.id} (${winner.slice}), score ${winner.score}. Go one level deeper. Do not repeat the parent verbatim.\n${winner.evidence.join("\n")}`,
@@ -683,7 +752,7 @@ async function runAssayer(state: RunState, ctx: Ctx, generation: number): Promis
   const assayer = state.agents.find((a) => a.caste === "assayer" && a.generation === generation) ?? state.agents.find((a) => a.caste === "assayer");
   if (assayer) {
     assayer.status = "running";
-    assayer.model = ctx.models.assayer;
+    assayer.model = ctx.tiers.strong;
     try {
       const table = result.synthesis.ranked.map((r) => `${r.id} ${r.slice} ${r.verdict ?? "—"} ${r.score}`).join("\n");
       const text = await complete(
@@ -866,7 +935,7 @@ async function closeEcology(state: RunState, ctx: Ctx, generation: number): Prom
       depth: 1,
       generation,
       slice: "reality",
-      model: modelFor("anti-agent", ctx.models, false),
+      model: modelFor("anti-agent", ctx.models, false, ctx.tiers),
       prompt: "Reality Checker. Confirm flaws against the output. Do not invent flaws.",
     });
     state.evolution.push(...applyFlaws(drones, checker, at, generation));
@@ -890,6 +959,7 @@ async function bury(state: RunState, ctx: Ctx, generation: number): Promise<void
   const notes = new Map(dead.map((agent) => [agent.id, noteFromEvents(state.evolution, agent.id)]));
   const fresh = autopsyBatch(dead, notes).map((autopsy) => ({ ...autopsy, generation }));
   state.autopsies = [...(state.autopsies ?? []), ...fresh];
+  state.hitList = growHitList(state.hitList ?? [], fresh.map((autopsy) => autopsy.cause));
   penalizeGenes(ctx.pool, fresh);
   if (fresh.length) {
     const coroner = blank({
@@ -899,7 +969,7 @@ async function bury(state: RunState, ctx: Ctx, generation: number): Promise<void
       depth: 1,
       generation,
       slice: "morgue",
-      model: modelFor("coroner", ctx.models, false),
+      model: modelFor("coroner", ctx.models, false, ctx.tiers),
       prompt: "Coroner. Cause of death from the taxonomy. Routine deaths stay cheap.",
     });
     coroner.status = "pass";
@@ -1150,9 +1220,10 @@ function spawnNextGeneration(state: RunState, ctx: Ctx, generation: number): boo
       depth: 1,
       generation,
       slice,
-      model: modelFor("drone", ctx.models, ctx.online),
+      model: modelFor("drone", ctx.models, ctx.online, ctx.tiers, (strat?.score ?? 0) >= 75 ? "strong" : "cheap"),
       prompt: strat?.prompt ?? state.topic,
     });
+    drone.tier = (strat?.score ?? 0) >= 75 ? "strong" : "cheap";
     if (strat) {
       drone.strategyId = strat.id;
       drone.geneIds = strat.geneIds ? [...strat.geneIds] : undefined;
@@ -1214,6 +1285,17 @@ async function finish(state: RunState, ctx: Ctx): Promise<void> {
     state.evolution.push(...judged.events);
   }
   if (ctx.evolve) await bury(state, ctx, state.agents.reduce((max, agent) => Math.max(max, agent.generation), 1));
+  state.cacheHits = ctx.board.hits;
+  if (ctx.fuse && state.goal) {
+    const living = state.agents.filter((agent) => agent.caste === "drone" && agent.status !== "fired" && agent.status !== "dropped");
+    const top = [...living].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).slice(0, 2);
+    const ids = fuseGenes(top[0]?.geneIds ?? [], top[1]?.geneIds ?? top[0]?.geneIds ?? [], ctx.rng);
+    const skill = championSkill(state.topic, state.goal.finishLine, championLines(ctx.pool, ids));
+    const file = path.join(state.runDir, "champion", "SKILL.md");
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(file, skill);
+    state.championPath = file;
+  }
   state.finishedAt = iso(ctx.now());
   publishLedger(state, ctx);
   if (ctx.book && state.messages.length > 0) {
@@ -1315,6 +1397,7 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
   const pool = loadPool(cwd);
   const wildness = clamp01(opts.wildness ?? file.wildness ?? 0.2);
   const rng = mulberry32((opts.taskId ?? opts.topic).length * 997 + (opts.agents ?? 24));
+  const board = emptyBoard();
 
   let state: RunState;
   if (opts.resume) {
@@ -1381,7 +1464,7 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
     return {
       llm,
       models: resolved.models,
-      fetchImpl: fetchImpl as FetchLike,
+      fetchImpl: cachingFetch(board, fetchImpl as FetchLike),
       search,
       now: injected?.now ?? (() => Date.now()),
       log,
@@ -1397,6 +1480,12 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
       rng,
       taskId: opts.taskId ?? "adhoc",
       evolve: opts.evolve !== false && !opts.solo,
+      tiers: {
+        cheap: opts.cheapModel || file.cheapModel || (providerName === "mock" ? "mock-cheap" : providerName === "codex" ? "codex" : resolved.models.drone),
+        strong: opts.strongModel || file.strongModel || (providerName === "mock" ? "mock-strong" : providerName === "codex" ? "codex" : resolved.models.scout),
+      },
+      fuse: opts.fuse ?? file.fuse ?? true,
+      board,
       ecology: ecologyDefaults(caps.maxAgents, {
         islands: opts.islands,
         rivals: opts.rivals,
@@ -1410,6 +1499,43 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
 
   if (!opts.resume) {
     const ctxNow = ctx;
+    const localSpec = tearGoal(state.topic);
+    const asker = blank({
+      id: "interrogator",
+      caste: "interrogator",
+      parentId: null,
+      depth: 0,
+      generation: 1,
+      slice: "goal",
+      model: ctxNow.tiers.strong,
+      prompt: renderSpec(localSpec),
+    });
+    let spec = localSpec;
+    try {
+      const text = await complete(
+        state,
+        ctxNow,
+        asker,
+        `${renderSpec(localSpec)}\nTOPIC: ${state.topic}\nJSON {"objective":"...","finishLine":"...","checks":["..."],"outOfScope":["..."],"assumptions":["..."]}`,
+        400,
+      );
+      spec = mergeSpec(localSpec, extractJson(text));
+    } catch (err) {
+      const message = redact(err instanceof Error ? err.message : String(err));
+      noteProviderError(state, ctxNow, `interrogator: ${message}`);
+    }
+    asker.output = renderSpec(spec);
+    asker.verdict = "PASS";
+    asker.status = "pass";
+    asker.evidence = spec.assumptions;
+    asker.score = 80;
+    asker.finishedAt = iso(ctxNow.now());
+    state.goal = spec;
+    state.goalWire = ctxNow.book ? encode(renderSpec(spec), ctxNow.book) : renderSpec(spec);
+    if (opts.interrogate || file.interrogate) {
+      for (const question of spec.questions) emit(state, ctxNow, `QUESTION ${question}`);
+      for (const assumption of spec.assumptions) emit(state, ctxNow, `ASSUME ${assumption}`);
+    }
     const probe = blank({
       id: "scout-probe",
       caste: "scout",
@@ -1427,7 +1553,7 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
         state,
         ctxNow,
         probe,
-        `ROLE: scout\nTOPIC: ${state.topic}\nMODE_HINT: ${state.mode}\nJSON {"mode":"research|refs|code|ideas","slices":["short-names"],"notes":"..."}\n${phraseOf(ctxNow.lexicon, "ICC", "Do not ask questions. If blocked, pick the mode anyway.")}`,
+        `${state.goalWire ?? ""}\nROLE: scout\nTOPIC: ${state.topic}\nMODE_HINT: ${state.mode}\nJSON {"mode":"research|refs|code|ideas","slices":["short-names"],"notes":"..."}\n${phraseOf(ctxNow.lexicon, "ICC", "Do not ask questions. If blocked, pick the mode anyway.")}`,
         500,
       );
       const payload = extractJson(text) as Payload | null;
@@ -1455,7 +1581,7 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
       generations: state.caps.maxGenerations,
       slices,
     });
-    let roster = materialize(plan.nodes, resolved.models, 1);
+    let roster = materialize(plan.nodes, resolved.models, 1, ctxNow.tiers);
     if (opts.solo) {
       const support = roster.filter((a) => a.caste === "scout" || a.caste === "assayer" || a.caste === "scribe" || a.caste === "hypeman");
       const solo = blank({
@@ -1465,7 +1591,7 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
         depth: 1,
         generation: 1,
         slice: slices[0] ?? "task",
-        model: modelFor("drone", resolved.models, false),
+        model: modelFor("drone", resolved.models, false, ctxNow.tiers, "cheap"),
       });
       roster = [...support, solo];
     }
@@ -1480,7 +1606,8 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
       scout.calls = probe.calls;
       scout.tokens = probe.tokens;
     }
-    state.agents = roster;
+    state.components = decompose(state.goal ?? tearGoal(state.topic), slices);
+    state.agents = [asker, ...roster];
     state.strategies = seedStrategies(state.topic, slices);
     for (const agent of state.agents) {
       if (agent.caste !== "drone") continue;
@@ -1497,6 +1624,7 @@ export async function runSwarm(opts: RunOptions, injected?: Partial<Ctx> & { pro
       agent.prompt = strat.prompt;
       agent.geneIds = strat.geneIds ? [...strat.geneIds] : undefined;
       agent.wild = strat.wild;
+      agent.tier = "cheap";
     }
     plantDrama(state.agents, providerName);
     assignSlots(state.agents, ctxNow.ecology.islands, ctxNow.ecology.rivals);

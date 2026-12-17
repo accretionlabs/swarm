@@ -23,7 +23,17 @@ Fire the useless. Breed the winners.
 
 Swarm is an evolving multi-agent system. The agents evolve: useless ones get fired, winners get promoted and cloned. The prompts evolve as genes: small subskills that cross, mutate, and keep a note on why the fired ones died. About 20% of each generation is wild on purpose. The language evolves: Hivespeak, a compressed code for agent-to-agent traffic. The identity does not. `HIVEMIND.md` is fixed, so the hive cannot drift away from its own creed.
 
-It is an open-source recursive swarm orchestrator for people who have tokens to burn and a topic they want covered. Research, reference hunting, parallel code attempts, or a ranked pile of ideas. A Scout designs the roster. Broodmothers split the work. Drones distill. Wardens check sources. An Assayer picks a base and grafts. Hypemen escalate, then fire. A Scribe writes the report in English.
+It is an open-source recursive swarm orchestrator for people who have tokens to burn and a topic they want covered. Research, reference hunting, parallel code attempts, or a ranked pile of ideas. An Interrogator tightens the goal before the Scout designs the roster. Broodmothers split the work and give each slice a finish line. Drones distill. Wardens check that a citation's text is actually on the page. Reality Checkers kill unsupported references and read the Coroner's causes as a hit list. An Assayer picks a base and grafts. Hypemen escalate, then fire. A Scribe writes the report in English. The winning genes are fused into `brood-runs/<id>/champion/SKILL.md`.
+
+## A tighter run
+
+The Interrogator answers its own questions and writes the assumptions down. `--interrogate` prints those questions. It does not wait. The spec is passed to the Scout as Hivespeak. `--no-fuse` skips the champion file.
+
+Reality Checkers are the same anti-agent caste. A cited page has to resolve, and the claimed text has to be in it. Bloated answers lose points. Causes the Coroner has already named become the next generation's hit list. A checker that kills a drone with a verified source loses fitness for that false kill. A drone that is still empty at the midpoint is dropped before another model call.
+
+Drones use a cheap model. The Interrogator, Broodmother, and final judge use a strong one (`--cheap-model`, `--strong-model`, or the same keys in `swarm.config.json`). A lineage that scores 75 or better is promoted onto the strong model. Everyone else stays cheap. Fitness sorts on quality first. Tokens and time break ties only among drones that already cleared the quality bar. A fetched page and a repeated search stay on a hive board so the next drone reuses them.
+
+Same mock task (`best indie roguelike mechanics`, 8 agents, 2 generations, research mode, Hivespeak on): **20 calls and 12143 tokens** before this pass, **19 calls and 11724 tokens** after. That run's board recorded 5 cache hits. One run, this machine.
 
 ## THIS BURNS TOKENS ON PURPOSE
 
@@ -162,7 +172,7 @@ swarm stats run --generations 2 --provider mock
 swarm bench --provider mock
 ```
 
-Columns: Assayer score, Warden-verified claim rate, wall time, time to first verified result, calls, tokens, agents spawned, fired, promoted, distinct genes, wild genes used, and which wild genes broke through. When a generation redeemed anyone, the table adds that mean next to the fresh drones.
+Columns: Assayer score, Warden-verified claim rate, wall time, time to first verified result, calls, tokens, agents spawned, fired, promoted, distinct genes, wild genes used, and which wild genes broke through. When a generation redeemed anyone, the table adds that mean next to the fresh drones. The last line is early kills, cache hits, and how many coroner causes are on the hit list.
 
 ## SwarmBench
 

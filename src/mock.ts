@@ -88,6 +88,16 @@ export function mockSearch(query: string): SearchHit[] {
 function payloadFor(user: string): string {
   const role = /ROLE: (\w+)/.exec(user)?.[1] ?? "drone";
   const slice = /SLICE: ([^\n]+)/.exec(user)?.[1]?.trim() ?? "general";
+  if (role === "interrogator") {
+    return JSON.stringify({
+      objective: /TOPIC: ([^\n]+)/.exec(user)?.[1]?.trim() ?? "the goal",
+      finishLine: "Each slice names one finding and one limit.",
+      checks: ["A Warden can open the source, or the slice is an explicit gap."],
+      outOfScope: ["Auth walls, paywalls, and captchas."],
+      assumptions: ["Done is a verified finding or an explicit gap."],
+      questions: [],
+    });
+  }
   if (role === "scout") {
     return JSON.stringify({
       mode: /MODE_HINT: (\w+)/.exec(user)?.[1] ?? "research",

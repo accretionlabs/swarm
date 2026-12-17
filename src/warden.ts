@@ -25,6 +25,14 @@ const BLOCK_RE = /captcha|access denied|sign in to continue|subscribe to continu
  * Lexical support, not a trained entailment model.
  * shortcut: a citation survives when enough content words from the claim show up in the fetched body.
  */
+/** The claimed sentence, or a quoted span, has to show up in the fetched page. */
+export function claimAppears(claim: string, body: string): boolean {
+  const hay = body.toLowerCase().replace(/\s+/g, " ");
+  const needle = claim.toLowerCase().replace(/\s+/g, " ").trim().replace(/[.?!]+$/g, "");
+  if (needle.length >= 12 && hay.includes(needle)) return true;
+  return [...claim.matchAll(/"([^"]{8,})"/g)].some((match) => hay.includes(match[1]!.toLowerCase()));
+}
+
 export function lexicalSupport(claim: string, body: string): boolean {
   const words = claim.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [];
   const unique = [...new Set(words)];
@@ -78,12 +86,16 @@ export async function verifyCitation(citation: Citation, fetchImpl: FetchLike, t
     const body = raw.slice(0, 200_000);
     const finalUrl = res.url || url;
     const blocked = looksBlocked(status, body, finalUrl);
-    const supports = lexicalSupport(claim, body);
-    if (blocked && !supports) {
+    const appears = claimAppears(claim, body);
+    const words = lexicalSupport(claim, body);
+    if (blocked && !(appears && words)) {
       return { url, claim, verified: false, reason: blocked };
     }
-    if (!supports) {
+    if (!words) {
       return { url, claim, verified: false, reason: "resolved but the page does not support the claim" };
+    }
+    if (!appears) {
+      return { url, claim, verified: false, reason: "resolved but the claimed text is not in the page" };
     }
     return { url, claim, verified: true, reason: `HTTP ${status}; claim words found in the page` };
   } catch (err) {

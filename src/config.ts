@@ -26,6 +26,10 @@ export interface FileConfig {
   lifespan?: number;
   extinction?: boolean;
   extinctChance?: number;
+  interrogate?: boolean;
+  cheapModel?: string;
+  strongModel?: string;
+  fuse?: boolean;
 }
 
 export function loadDotEnv(cwd: string): void {

@@ -110,6 +110,10 @@ Fire the useless. Breed the winners.
 | started | ${state.startedAt} |
 | finished | ${state.finishedAt ?? "—"} |
 | stop | ${state.stoppedReason ?? "—"} |
+| finish line | ${state.goal?.finishLine ?? "—"} |
+| champion | ${state.championPath ?? "—"} |
+| early kills | ${state.earlyKills ?? 0} |
+| cache hits | ${state.cacheHits ?? 0} |
 
 ## Synthesis
 
