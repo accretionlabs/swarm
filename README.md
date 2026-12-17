@@ -287,7 +287,7 @@ Tests cover caps, the scheduler, firing and selection, Warden URL checks (mocked
 
 ## Known gaps
 
-- The shell boundary is a cwd and a denylist, not a syscall sandbox. Unix uses `sh`. Windows uses `cmd.exe`.
+- The shell boundary is a cwd and a denylist, not a syscall sandbox. Commands run as a program plus arguments, with no `sh` or `cmd.exe` in between.
 - "The page supports the claim" is lexical overlap, not an entailment model.
 - The held-out promotion check is the verification score (warden-verified sources and a green command) against the parent, with a margin of 5. It is not a statistical holdout split.
 - Prompt growth is capped in characters.

@@ -36,13 +36,36 @@ export interface ExecResult {
   stderr: string;
 }
 
-/** sh on Unix. cmd.exe on Windows. Never assumes `sh` exists. */
-export function sandboxCommand(command: string, platform: NodeJS.Platform = process.platform): { command: string; args: string[] } {
-  if (platform === "win32") {
-    // /s strips one leading and one trailing quote, so quotes inside the command survive.
-    return { command: process.env.ComSpec || "cmd.exe", args: ["/d", "/s", "/c", `"${command}"`] };
+/** Split a command on whitespace, keeping quoted arguments. No shell is involved. */
+export function splitCommand(command: string): string[] {
+  const args: string[] = [];
+  let current = "";
+  let quote: "'" | '"' | null = null;
+  for (const ch of command) {
+    if (quote) {
+      if (ch === quote) quote = null;
+      else current += ch;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      quote = ch;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      if (current) args.push(current);
+      current = "";
+      continue;
+    }
+    current += ch;
   }
-  return { command: "sh", args: ["-c", command] };
+  if (current) args.push(current);
+  return args;
+}
+
+/** Direct argv. cmd.exe and sh both mishandle quotes, so the sandbox does not use them. */
+export function sandboxCommand(command: string): { command: string; args: string[] } {
+  const parts = splitCommand(command);
+  return { command: parts[0] ?? command, args: parts.slice(1) };
 }
 
 function childEnv(cwd: string): NodeJS.ProcessEnv {

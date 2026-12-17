@@ -14,16 +14,11 @@ test("sandbox writes stay inside and escapes throw", async () => {
   assert.throws(() => resolveInSandbox(root, "/etc/passwd"), /escapes sandbox/);
 });
 
-test("the sandbox shell is sh on unix and cmd on windows", () => {
-  const unix = sandboxCommand("node -e \"process.stdout.write('ok')\"", "linux");
-  assert.equal(unix.command, "sh");
-  assert.deepEqual(unix.args[0], "-c");
-  const script = "node -e \"process.stdout.write('ok')\"";
-  const win = sandboxCommand(script, "win32");
-  assert.match(win.command, /cmd\.exe$/i);
-  assert.deepEqual(win.args.slice(0, 3), ["/d", "/s", "/c"]);
-  assert.equal(win.args[3], `"${script}"`);
-  assert.doesNotMatch(win.command, /^sh$/);
+test("the sandbox runs a program directly and keeps quoted arguments", () => {
+  const parsed = sandboxCommand("node -e \"process.stdout.write('ok')\"");
+  assert.equal(parsed.command, "node");
+  assert.deepEqual(parsed.args, ["-e", "process.stdout.write('ok')"]);
+  assert.deepEqual(sandboxCommand("node ok.js"), { command: "node", args: ["ok.js"] });
 });
 
 test("shell denylist refuses curl and publish", async () => {
