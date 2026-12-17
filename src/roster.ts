@@ -92,12 +92,10 @@ export function planRoster(input: PlanInput): RosterPlan {
     }
   }
 
-  // If rounding left us short of the planned budget, top up with drones.
   while (nodes.length < budget) {
     push("drone", scout.id, 1, nextSlice(), "drone");
   }
 
-  // Never exceed the requested cap. Headroom is what we did not plan.
   while (nodes.length > requested) nodes.pop();
 
   const planned = nodes.length;
