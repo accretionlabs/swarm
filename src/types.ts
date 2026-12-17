@@ -1,6 +1,7 @@
 export type Mode = "research" | "refs" | "code" | "ideas";
 export type SelectionRule = "first-pass" | "rank-all" | "best-of";
 export type Caste =
+  | "interrogator"
   | "scout"
   | "broodmother"
   | "drone"
@@ -69,6 +70,8 @@ export interface AgentNode {
   /** 0–100 from the Reality Checker. Feeds fitness and credits. */
   reality?: number;
   rubricScore?: number;
+  /** Cheap for workers. Strong after a win. */
+  tier?: "cheap" | "strong";
 }
 
 export interface Firing {
@@ -141,6 +144,20 @@ export interface RunEvent {
 }
 
 /** Per-generation measurements stored on the run so the ledger can be rebuilt. */
+export interface GoalSpec {
+  objective: string;
+  finishLine: string;
+  checks: string[];
+  outOfScope: string[];
+  assumptions: string[];
+  questions: string[];
+}
+
+export interface GoalComponent {
+  name: string;
+  finishLine: string;
+}
+
 export interface GenTiming {
   generation: number;
   startMs: number;
@@ -254,6 +271,14 @@ export interface RunState {
   /** Provider failures, including stderr. Never a silent model swap. */
   providerErrors?: string[];
   timings?: GenTiming[];
+  goal?: GoalSpec;
+  components?: GoalComponent[];
+  goalWire?: string;
+  /** Coroner causes the Reality Checker has already seen this run. */
+  hitList?: string[];
+  earlyKills?: number;
+  cacheHits?: number;
+  championPath?: string;
 }
 
 export interface PlannedNode {

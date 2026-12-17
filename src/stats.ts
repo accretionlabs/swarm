@@ -13,6 +13,7 @@ export interface LedgerRow {
   speed: { wallMs: number; timeToFirstVerifiedMs: number | null };
   usage: { calls: number; tokens: number; agentsSpawned: number; fired: number; promoted: number };
   diversity: { uniqueGenes: number; wildGenesUsed: number; wildBreakthroughs: string[] };
+  savings?: { earlyKills: number; cacheHits: number; hitList: number };
   ecology?: {
     flaws: number;
     realityMean: number;
@@ -104,13 +105,15 @@ export function renderTable(rows: LedgerRow[]): string {
     ].join(" ");
   });
   const causes = rows.map((r) => r.ecology?.breakdown).filter(Boolean);
+  const last = rows.at(-1)?.savings;
+  const savings = last ? [`early_kills ${last.earlyKills}  cache_hits ${last.cacheHits}  hit_list ${last.hitList}`] : [];
   const redeemed = rows
     .filter((r) => (r.ecology?.redeemed ?? 0) > 0)
     .map((r) => {
       const fresh = r.ecology?.freshMean ?? r.ecology?.otherMean ?? 0;
       return `gen ${r.generation} redeemed ${r.ecology!.redeemedMean.toFixed(1)} vs fresh ${fresh.toFixed(1)}`;
     });
-  return [head, ...body, ...causes, ...redeemed].join("\n");
+  return [head, ...body, ...causes, ...redeemed, ...savings].join("\n");
 }
 
 function eventGeneration(event: EvoEvent, last: number): number {
@@ -156,6 +159,11 @@ export function rowsFromRun(state: RunState): LedgerRow[] {
           uniqueGenes: mark.uniqueGenes,
           wildGenesUsed: mark.wildGenesUsed,
           wildBreakthroughs: mark.wildBreakthroughs,
+        },
+        savings: {
+          earlyKills: state.earlyKills ?? 0,
+          cacheHits: state.cacheHits ?? 0,
+          hitList: (state.hitList ?? []).length,
         },
         ecology: {
           flaws: count("flaw"),

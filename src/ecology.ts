@@ -1,3 +1,4 @@
+import { falseKillCount } from "./predator.js";
 import type { AgentNode, EvoEvent, EvoKind, Graft } from "./types.js";
 import { drawGenome, type Gene, type GenePool } from "./genes.js";
 
@@ -136,7 +137,8 @@ export function applyFlaws(drones: AgentNode[], anti: AgentNode, at: string, gen
       events.push(evo({ at, generation, island: drone.island ?? 0, kind: "flaw", agentId: anti.id, detail: `${flaw.kind} on ${drone.id}: ${flaw.detail}` }));
     }
   }
-  anti.score = confirmed * 20;
+  const bogus = falseKillCount(drones);
+  anti.score = Math.max(0, confirmed * 20 - bogus * 20);
   anti.credits = (anti.credits ?? 0) + confirmed;
   anti.reality = confirmed > 0 ? 100 : 80;
   anti.evidence = events.map((e) => e.detail);

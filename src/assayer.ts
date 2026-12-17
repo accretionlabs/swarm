@@ -7,6 +7,26 @@ export interface Scored {
   verdict?: Verdict;
   evidence: string[];
   verified: boolean;
+  tokens?: number;
+  wallMs?: number;
+}
+
+export const QUALITY_BAR = 60;
+
+/** Quality first. Tokens and time break ties only after the quality bar. */
+export function compareFitness(a: Scored, b: Scored): number {
+  const pass = (row: Scored) => row.score >= QUALITY_BAR && row.evidence.length > 0;
+  const aPass = pass(a);
+  const bPass = pass(b);
+  if (aPass !== bPass) return aPass ? -1 : 1;
+  if (a.score !== b.score) return b.score - a.score;
+  if (aPass && bPass) {
+    const tokens = (a.tokens ?? 0) - (b.tokens ?? 0);
+    if (tokens !== 0) return tokens;
+    const wall = (a.wallMs ?? 0) - (b.wallMs ?? 0);
+    if (wall !== 0) return wall;
+  }
+  return a.id.localeCompare(b.id);
 }
 
 /** Local rubric. The model judge may comment, but it cannot outvote a failed verification. */
@@ -62,6 +82,8 @@ export function toScored(agent: AgentNode): Scored {
     verdict: agent.verdict,
     evidence: agent.evidence,
     verified: agent.sources.some((s) => s.verified) || agent.toolEvidence.length > 0 || agent.evidence.length > 0,
+    tokens: agent.tokens,
+    wallMs: agent.startedAt && agent.finishedAt ? Math.max(0, Date.parse(agent.finishedAt) - Date.parse(agent.startedAt)) : 0,
   };
 }
 
@@ -76,7 +98,7 @@ export interface AssayResult {
  * best-of: top score only, then graft unique verified lines from the rest.
  */
 export function assay(candidates: Scored[], rule: SelectionRule): AssayResult {
-  const ranked = [...candidates].sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  const ranked = [...candidates].sort(compareFitness);
   const bar = (c: Scored) => c.verdict === "PASS" && c.score >= 60 && c.evidence.length > 0;
 
   let base: Scored | null = null;

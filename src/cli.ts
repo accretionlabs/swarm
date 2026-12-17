@@ -52,6 +52,10 @@ Flags:
   --no-limits       Raise the caps. The runaway kill switch stays armed.
   --hivespeak on|off  Compress agent traffic. Default on. Humans still get English.
   --hivemind PATH   Override HIVEMIND.md. This file is never evolved.
+  --interrogate     Print the questions the swarm answered for itself.
+  --cheap-model M   Model for drones and routine castes.
+  --strong-model M  Model for the interrogator, broodmother, and final judge.
+  --no-fuse         Skip the champion skill at the end of the run.
   --doctor          Show which keys are set. Never prints values.
   -h, --help
 
@@ -92,6 +96,10 @@ interface Args {
   lifespan?: number;
   extinction?: boolean;
   extinctChance?: number;
+  interrogate?: boolean;
+  cheapModel?: string;
+  strongModel?: string;
+  fuse?: boolean;
   topic: string;
 }
 
@@ -111,6 +119,9 @@ export function parseArgv(argv: string[]): Args | { error: string } {
     else if (arg === "--dry-run") out.dryRun = true;
     else if (arg === "--no-limits") out.noLimits = true;
     else if (arg === "--extinction") out.extinction = true;
+    else if (arg === "--interrogate") out.interrogate = true;
+    else if (arg === "--no-fuse") out.fuse = false;
+    else if (arg === "--fuse") out.fuse = true;
     else if (arg === "--agents" || arg === "--depth" || arg === "--generations" || arg === "--budget" || arg === "--concurrency" || arg === "--wildness" || arg === "--codex-concurrency" || arg === "--islands" || arg === "--rivals" || arg === "--lifespan" || arg === "--extinct-chance") {
       const value = need(arg, i);
       if (!value) return { error: `${arg} needs a number` };
@@ -137,6 +148,12 @@ export function parseArgv(argv: string[]): Args | { error: string } {
       const value = need(arg, i);
       if (!value) return { error: "--hivemind needs a path" };
       out.hivemind = value;
+      i += 1;
+    } else if (arg === "--cheap-model" || arg === "--strong-model") {
+      const value = need(arg, i);
+      if (!value) return { error: `${arg} needs a model name` };
+      if (arg === "--cheap-model") out.cheapModel = value;
+      else out.strongModel = value;
       i += 1;
     } else if (arg === "--mode" || arg === "--selection" || arg === "--provider" || arg === "--workdir" || arg === "--resume" || arg === "--config") {
       const value = need(arg, i);
@@ -221,6 +238,10 @@ export async function main(argv: string[]): Promise<number> {
     lifespan: parsed.lifespan,
     extinction: parsed.extinction,
     extinctChance: parsed.extinctChance,
+    interrogate: parsed.interrogate,
+    cheapModel: parsed.cheapModel,
+    strongModel: parsed.strongModel,
+    fuse: parsed.fuse,
   };
   const result = await runSwarm(options);
   return result.exitCode;
