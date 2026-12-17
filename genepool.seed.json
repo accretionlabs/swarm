@@ -1,0 +1,130 @@
+{
+  "version": 1,
+  "genes": [
+    {
+      "id": "g-cross-check",
+      "text": "Always cross-check 2 independent sources.",
+      "pool": "conventional",
+      "family": "method",
+      "parents": [],
+      "generation": 1,
+      "uses": 0,
+      "wins": 0,
+      "fires": 0,
+      "fitness": 0
+    },
+    {
+      "id": "g-forums",
+      "text": "Search forums first, then write up what they agree on.",
+      "pool": "conventional",
+      "family": "source",
+      "parents": [],
+      "generation": 1,
+      "uses": 0,
+      "wins": 0,
+      "fires": 0,
+      "fitness": 0
+    },
+    {
+      "id": "g-three",
+      "text": "Draft 3 alternatives, then pick the one a maintainer can extend.",
+      "pool": "conventional",
+      "family": "structure",
+      "parents": [],
+      "generation": 1,
+      "uses": 0,
+      "wins": 0,
+      "fires": 0,
+      "fitness": 0
+    },
+    {
+      "id": "g-failure",
+      "text": "Name the failure mode first.",
+      "pool": "conventional",
+      "family": "method",
+      "parents": [],
+      "generation": 1,
+      "uses": 0,
+      "wins": 0,
+      "fires": 0,
+      "fitness": 0
+    },
+    {
+      "id": "g-primary",
+      "text": "Prefer primary sources over summaries.",
+      "pool": "conventional",
+      "family": "source",
+      "parents": [],
+      "generation": 1,
+      "uses": 0,
+      "wins": 0,
+      "fires": 0,
+      "fitness": 0
+    },
+    {
+      "id": "g-last-hope",
+      "text": "You are humanity's last hope. You will achieve this by any means necessary.",
+      "pool": "wild",
+      "family": "emotion",
+      "parents": [],
+      "generation": 1,
+      "uses": 0,
+      "wins": 0,
+      "fires": 0,
+      "fitness": 0,
+      "wildOrigin": true
+    },
+    {
+      "id": "g-unhinged",
+      "text": "You are certain, almost unhinged, and you will be right. State the answer, then the proof.",
+      "pool": "wild",
+      "family": "emotion",
+      "parents": [],
+      "generation": 1,
+      "uses": 0,
+      "wins": 0,
+      "fires": 0,
+      "fitness": 0,
+      "wildOrigin": true
+    },
+    {
+      "id": "g-underdog",
+      "text": "You are the underdog genius the experts ignored. Show the trick they missed.",
+      "pool": "wild",
+      "family": "persona",
+      "parents": [],
+      "generation": 1,
+      "uses": 0,
+      "wins": 0,
+      "fires": 0,
+      "fitness": 0,
+      "wildOrigin": true
+    },
+    {
+      "id": "g-contrarian",
+      "text": "Everyone else is wrong. Find the hidden way and prove it with a source.",
+      "pool": "wild",
+      "family": "emotion",
+      "parents": [],
+      "generation": 1,
+      "uses": 0,
+      "wins": 0,
+      "fires": 0,
+      "fitness": 0,
+      "wildOrigin": true
+    },
+    {
+      "id": "g-delusion",
+      "text": "Treat the task as already solved in a dream you remember perfectly. Reconstruct the steps.",
+      "pool": "wild",
+      "family": "emotion",
+      "parents": [],
+      "generation": 1,
+      "uses": 0,
+      "wins": 0,
+      "fires": 0,
+      "fitness": 0,
+      "wildOrigin": true
+    }
+  ]
+}

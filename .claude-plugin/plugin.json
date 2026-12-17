@@ -1,0 +1,16 @@
+{
+  "name": "swarm",
+  "displayName": "Swarm",
+  "version": "1.3.0",
+  "description": "We are the swarm. Recursive agent swarm: fire the useless, breed the winners.",
+  "author": {
+    "name": "Gil Lejarde Jr.",
+    "url": "https://github.com/accretionlabs/swarm"
+  },
+  "homepage": "https://github.com/accretionlabs/swarm",
+  "repository": "https://github.com/accretionlabs/swarm",
+  "license": "MIT",
+  "keywords": ["swarm", "agents"],
+  "skills": ["./skills/"],
+  "commands": ["./.claude/commands/"]
+}

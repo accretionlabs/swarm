@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "tasks": [
+    {
+      "id": "ok-fn",
+      "mode": "code",
+      "topic": "Write a one-file Node script ok.js that prints ok.",
+      "slices": ["attempt-a", "attempt-b"],
+      "tests": [
+        { "name": "prints ok", "command": "node ok.js", "expect": "ok" }
+      ]
+    },
+    {
+      "id": "rogue-year",
+      "mode": "research",
+      "topic": "What year was the game Rogue released, and who wrote it?",
+      "slices": ["prior-art", "mechanisms"],
+      "facts": ["1980", "permadeath", "Spelunky", "2008"]
+    },
+    {
+      "id": "roguelike-ideas",
+      "mode": "ideas",
+      "topic": "Name three indie roguelike mechanics and one way each can fail.",
+      "slices": ["inversions", "failure-modes"],
+      "rubric": [
+        { "id": "three", "kind": "min-lines", "n": 3 },
+        { "id": "failure", "kind": "includes", "text": "fail" },
+        { "id": "distinct", "kind": "unique-lines", "n": 3 }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "provider": "openrouter",
+  "models": {
+    "drone": "openai/gpt-4o-mini",
+    "scout": "anthropic/claude-3.5-sonnet",
+    "warden": "google/gemini-2.0-flash-001",
+    "assayer": "openai/gpt-4o",
+    "scribe": "openai/gpt-4o-mini"
+  },
+  "hivespeak": "on",
+  "wildness": 0.2,
+  "codexConcurrency": 2,
+  "hivemind": "HIVEMIND.md",
+  "caps": {
+    "agents": 24,
+    "depth": 3,
+    "generations": 2,
+    "budgetUsd": 25,
+    "concurrency": 8
+  }
+}
